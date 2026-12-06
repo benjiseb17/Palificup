@@ -34,11 +34,31 @@ function getSheetId(): string {
 }
 
 type CacheEntry = { data: string[][]; expires: number };
-const cache = new Map<string, CacheEntry>();
+
+/**
+ * The app's own operational tabs. They are read together on nearly every
+ * request (players, rounds, seats and config all feed the same screens), so a
+ * cold read fetches every one that's due in a SINGLE batchGet call: Google's
+ * read quota is counted per request, and 4 tabs used to cost 4 requests.
+ */
+const OPERATIONAL_TABS = ["Players", "Rounds", "Seats", "Config"];
+
+type TabCacheEntry = { data: string[][]; fetchedAt: number };
+const cache = new Map<string, TabCacheEntry>();
+/** Reads already on their way to Google, so concurrent requests share one call. */
+const inflight = new Map<string, Promise<string[][]>>();
+/** Bumped on every write, so a read that started before it never gets cached. */
+const generation = new Map<string, number>();
 const CACHE_TTL_MS = 4000;
+/** If Google errors out (quota, hiccup), data this fresh is still served rather than failing. */
+const MAX_STALE_MS = 60_000;
+
+const generationOf = (tab: string) => generation.get(tab) ?? 0;
 
 function invalidate(tab: string) {
   cache.delete(tab);
+  inflight.delete(tab);
+  generation.set(tab, generationOf(tab) + 1);
 }
 
 /**
@@ -73,21 +93,101 @@ export async function clearTabRows(tab: string) {
   invalidate(tab);
 }
 
+type TabResult = { values: string[][] } | { error: unknown };
+
+function httpStatus(error: unknown): number | undefined {
+  const e = error as { code?: unknown; status?: unknown } | null;
+  const status = e?.status ?? e?.code;
+  return typeof status === "number" ? status : undefined;
+}
+
+async function fetchTabs(tabs: string[]): Promise<Map<string, TabResult>> {
+  const sheets = getSheetsApi();
+  const spreadsheetId = getSheetId();
+  const readOne = async (tab: string) => {
+    const res = await sheets.spreadsheets.values.get({ spreadsheetId, range: `${tab}!A:Z` });
+    return (res.data.values as string[][]) ?? [];
+  };
+
+  if (tabs.length === 1) {
+    try {
+      return new Map([[tabs[0], { values: await readOne(tabs[0]) }]]);
+    } catch (error) {
+      return new Map([[tabs[0], { error }]]);
+    }
+  }
+
+  try {
+    const res = await sheets.spreadsheets.values.batchGet({
+      spreadsheetId,
+      ranges: tabs.map((tab) => `${tab}!A:Z`),
+    });
+    const ranges = res.data.valueRanges ?? [];
+    return new Map(
+      tabs.map((tab, i): [string, TabResult] => [tab, { values: (ranges[i]?.values as string[][]) ?? [] }])
+    );
+  } catch (error) {
+    // Quota / outage: retrying tab by tab would only burn more quota.
+    if (httpStatus(error) !== 400) return new Map(tabs.map((tab) => [tab, { error }]));
+    // A missing tab makes the whole batch invalid (400) — read them one by
+    // one so the tabs that do exist keep working.
+    const settled = await Promise.allSettled(tabs.map(readOne));
+    return new Map(
+      tabs.map((tab, i): [string, TabResult] => {
+        const r = settled[i];
+        return [tab, r.status === "fulfilled" ? { values: r.value } : { error: r.reason }];
+      })
+    );
+  }
+}
+
+function startFetch(requested: string): Promise<string[][]> {
+  const startedAt = Date.now();
+  const tabs = [requested];
+  if (OPERATIONAL_TABS.includes(requested)) {
+    for (const tab of OPERATIONAL_TABS) {
+      const hit = cache.get(tab);
+      const fresh = hit && startedAt - hit.fetchedAt < CACHE_TTL_MS;
+      if (tab !== requested && !fresh && !inflight.has(tab)) tabs.push(tab);
+    }
+  }
+  const startedGen = new Map(tabs.map((tab) => [tab, generationOf(tab)]));
+  const batch = fetchTabs(tabs);
+
+  tabs.forEach((tab) => {
+    const promise: Promise<string[][]> = batch
+      .then((results) => {
+        const result = results.get(tab);
+        if (!result) throw new Error(`Onglet ${tab} introuvable`);
+        if ("error" in result) throw result.error;
+        // A write landed while this read was in flight: it may predate it, so don't keep it.
+        if (generationOf(tab) === startedGen.get(tab)) {
+          cache.set(tab, { data: result.values, fetchedAt: startedAt });
+        }
+        return result.values;
+      })
+      .catch((error) => {
+        const stale = cache.get(tab);
+        if (stale && Date.now() - stale.fetchedAt < MAX_STALE_MS) return stale.data;
+        throw error;
+      })
+      .finally(() => {
+        if (inflight.get(tab) === promise) inflight.delete(tab);
+      });
+    // Tabs fetched only because they were due anyway have no reader to
+    // surface a failure to; without this an error would be an unhandled rejection.
+    promise.catch(() => {});
+    inflight.set(tab, promise);
+  });
+  return inflight.get(requested)!;
+}
+
 async function getRawValues(tab: string): Promise<string[][]> {
   if (DEMO_MODE) return demoStore.get(tab) ?? [];
 
-  const now = Date.now();
   const hit = cache.get(tab);
-  if (hit && hit.expires > now) return hit.data;
-
-  const sheets = getSheetsApi();
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId: getSheetId(),
-    range: `${tab}!A:Z`,
-  });
-  const values = (res.data.values as string[][]) ?? [];
-  cache.set(tab, { data: values, expires: now + CACHE_TTL_MS });
-  return values;
+  if (hit && Date.now() - hit.fetchedAt < CACHE_TTL_MS) return hit.data;
+  return inflight.get(tab) ?? startFetch(tab);
 }
 
 export type SheetRecord<T> = T & { _row: number };

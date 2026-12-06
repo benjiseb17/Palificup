@@ -32,15 +32,23 @@ export async function GET() {
   );
   const team = computeTeamClassement(individual);
 
-  return NextResponse.json({
-    individual: individual.map((e) => ({
-      rank: e.rank,
-      name: e.player.name,
-      team: e.player.team,
-      points: e.points,
-      stage: e.stage,
-      provisional: e.provisional,
-    })),
-    team,
-  });
+  return NextResponse.json(
+    {
+      individual: individual.map((e) => ({
+        rank: e.rank,
+        name: e.player.name,
+        team: e.player.team,
+        points: e.points,
+        stage: e.stage,
+        provisional: e.provisional,
+      })),
+      team,
+    },
+    {
+      // Same answer for everyone and polled by every open classement page:
+      // let the CDN serve it for a few seconds instead of recomputing it
+      // (and re-reading the sheet) for each visitor.
+      headers: { "Cache-Control": "public, s-maxage=5, stale-while-revalidate=10" },
+    }
+  );
 }
