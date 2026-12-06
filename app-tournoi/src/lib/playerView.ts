@@ -7,8 +7,8 @@ import {
   type SRow,
   type TableState,
 } from "./bracket";
-import { FLOOR_POINTS, pointsForEliminationAt } from "./scoring";
-import { qualifiersForRound, type QualifierTargets } from "./tournament";
+import { FLOOR_POINTS, planBrackets, pointsForEliminationAt } from "./scoring";
+import { qualifiersForRound, type QualifierTargets, type TableTargets } from "./tournament";
 import type { Player } from "./types";
 
 function depthOf(roundId: string): number {
@@ -56,7 +56,8 @@ export function getPlayerView(
   repechageEnabled: boolean,
   pouleQualifiers: number,
   bRepechageCount: number,
-  qualifierTargets: QualifierTargets
+  qualifierTargets: QualifierTargets,
+  tableTargets: TableTargets
 ): PlayerView {
   const bySeatId = new Map(players.map((p) => [p.id, p]));
   const mySeats = seats.filter((s) => s.player_id === playerId);
@@ -148,7 +149,17 @@ export function getPlayerView(
     return {
       status: "eliminated",
       lastStage: round.stage,
-      points: pointsForEliminationAt(bracket, parsed.gen, rounds),
+      points: pointsForEliminationAt(
+        bracket,
+        parsed.gen,
+        planBrackets(rounds, seats, {
+          tableTargets,
+          qualifierTargets,
+          finalSeats,
+          repechageEnabled,
+          bRepechageCount,
+        })
+      ),
     };
   }
 

@@ -68,6 +68,21 @@ export function qualifiersForRound(
   return gen <= 1 ? targets.quartB : gen === 2 ? targets.demiB : targets.finaleB;
 }
 
+/**
+ * How many qualifiers a bracket may carry into the Grande Finale: Tableau A
+ * gets whatever seats Tableau B's repêchés don't take, Tableau B gets
+ * exactly the configured repêchage count.
+ */
+export function bracketBudget(
+  bracket: "A" | "B",
+  finalSeats: number,
+  repechageEnabled: boolean,
+  bRepechageCount: number
+): number {
+  if (bracket === "B") return bRepechageCount;
+  return repechageEnabled ? finalSeats - bRepechageCount : finalSeats;
+}
+
 export async function loadTournamentData() {
   const [players, rounds, seats, config] = await Promise.all([
     getPlayers(),

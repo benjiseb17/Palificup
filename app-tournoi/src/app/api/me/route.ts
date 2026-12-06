@@ -28,6 +28,7 @@ export async function GET() {
     pouleQualifiers,
     bRepechageCount,
     qualifierTargets,
+    tableTargets,
   } = await loadTournamentData();
   const view = getPlayerView(
     playerId,
@@ -38,7 +39,8 @@ export async function GET() {
     repechageEnabled,
     pouleQualifiers,
     bRepechageCount,
-    qualifierTargets
+    qualifierTargets,
+    tableTargets
   );
 
   return NextResponse.json({

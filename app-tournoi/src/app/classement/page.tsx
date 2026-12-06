@@ -11,6 +11,7 @@ type IndividualEntry = {
   team: string;
   points: number;
   stage: string;
+  provisional: boolean;
 };
 type TeamEntry = { rank: number; team: string; points: number };
 
@@ -66,23 +67,38 @@ export default function ClassementPage() {
 
         {!data && <p className="text-caramel">Chargement…</p>}
 
+        {data && tab === "individuel" && data.individual.some((e) => e.provisional) && (
+          <p className="mb-3 text-xs text-caramel">
+            Les joueurs « en jeu » affichent leurs points déjà assurés : ils ne peuvent que monter
+            en gagnant leur table.
+          </p>
+        )}
+
         {data && tab === "individuel" && (
           <ol className="flex flex-col gap-2">
             {data.individual.map((e) => (
               <li
                 key={`${e.rank}-${e.name}`}
-                className={`flex items-center justify-between rounded-lg border px-4 py-3 ${rankStyle(e.rank)}`}
+                className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 ${rankStyle(e.rank)}`}
               >
                 <span className="flex items-center gap-3">
-                  <span className="w-7 text-center font-black text-lg" style={{ fontFamily: "Arial Black, Arial, sans-serif" }}>
+                  <span className="w-7 shrink-0 text-center font-black text-lg" style={{ fontFamily: "Arial Black, Arial, sans-serif" }}>
                     {e.rank}
                   </span>
-                  <span>
+                  <span className="min-w-0">
                     <span className="font-semibold">{e.name}</span>
                     {e.team && <span className="text-caramel text-sm"> · {e.team}</span>}
                   </span>
                 </span>
-                <span className="font-bold text-accent">{e.points} pts</span>
+                <span className="flex shrink-0 flex-col items-end gap-0.5 whitespace-nowrap">
+                  <span className="font-bold text-accent">
+                    {e.provisional ? "≥ " : ""}
+                    {e.points} pts
+                  </span>
+                  {e.provisional && (
+                    <span className="text-[11px] font-semibold text-orange-label">en jeu</span>
+                  )}
+                </span>
               </li>
             ))}
             {data.individual.length === 0 && (
@@ -96,7 +112,7 @@ export default function ClassementPage() {
             {data.team.map((e) => (
               <li
                 key={e.team}
-                className={`flex items-center justify-between rounded-lg border px-4 py-3 ${rankStyle(e.rank)}`}
+                className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 ${rankStyle(e.rank)}`}
               >
                 <span className="flex items-center gap-3">
                   <span className="w-7 text-center font-black text-lg" style={{ fontFamily: "Arial Black, Arial, sans-serif" }}>
