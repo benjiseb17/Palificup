@@ -219,6 +219,7 @@ export async function readTab<T extends Record<string, string>>(
 }
 
 const externalCache = new Map<string, CacheEntry>();
+const externalInflight = new Map<string, Promise<string[][]>>();
 const EXTERNAL_CACHE_TTL_MS = 60_000;
 
 /**
@@ -227,24 +228,36 @@ const EXTERNAL_CACHE_TTL_MS = 60_000;
  * Same service account, just shared as Viewer there. Never writes, never
  * touches DEMO_MODE's in-memory store, and caches longer since this data
  * changes rarely (once per past tournament, not live during a table).
+ * Concurrent reads share one call, and if Google fails the last known copy
+ * is served however old it is — this data only changes between tournaments.
  */
 export async function readExternalTab<T extends Record<string, string>>(
   spreadsheetId: string,
   tab: string
 ): Promise<SheetRecord<T>[]> {
   const key = `${spreadsheetId}:${tab}`;
-  const now = Date.now();
   const hit = externalCache.get(key);
-  if (hit && hit.expires > now) return rowsToRecords<T>(hit.data);
+  if (hit && hit.expires > Date.now()) return rowsToRecords<T>(hit.data);
 
-  const sheets = getSheetsApi();
-  const res = await sheets.spreadsheets.values.get({
-    spreadsheetId,
-    range: `${tab}!A:Z`,
-  });
-  const values = (res.data.values as string[][]) ?? [];
-  externalCache.set(key, { data: values, expires: now + EXTERNAL_CACHE_TTL_MS });
-  return rowsToRecords<T>(values);
+  let pending = externalInflight.get(key);
+  if (!pending) {
+    pending = getSheetsApi()
+      .spreadsheets.values.get({ spreadsheetId, range: `${tab}!A:Z` })
+      .then((res) => {
+        const values = (res.data.values as string[][]) ?? [];
+        externalCache.set(key, { data: values, expires: Date.now() + EXTERNAL_CACHE_TTL_MS });
+        return values;
+      })
+      .catch((error) => {
+        if (hit) return hit.data;
+        throw error;
+      })
+      .finally(() => {
+        externalInflight.delete(key);
+      });
+    externalInflight.set(key, pending);
+  }
+  return rowsToRecords<T>(await pending);
 }
 
 async function ensureHeaders(tab: string, headers: string[]) {

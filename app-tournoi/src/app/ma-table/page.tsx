@@ -103,7 +103,7 @@ function Content({ data, mutate }: { data: MeResponse; mutate: () => void }) {
       )}
 
       {(view.status === "playing" || view.status === "waiting-table-results") && (
-        <TableView view={view} />
+        <TableView view={view} meId={player.id} />
       )}
 
       {view.status === "waiting-next-round" && (
@@ -237,10 +237,22 @@ function TeamSection({
  */
 function TableView({
   view,
+  meId,
 }: {
   view: Extract<ApiView, { status: "playing" | "waiting-table-results" }>;
+  meId: string;
 }) {
   const [historyName, setHistoryName] = useState<string | null>(null);
+  // One lookup for the whole table (past results + official classement rank
+  // of everyone seated here). Who sits at a table never changes, so it's
+  // fetched once per table rather than on every poll.
+  const { data: tableHistory } = useSWR<{
+    available: boolean;
+    histories?: Record<string, PlayerHistory>;
+  }>(`/api/me/table-history?round_id=${encodeURIComponent(view.round.round_id)}`, fetcher, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
 
   return (
     <Card>
@@ -256,6 +268,9 @@ function TableView({
           ? "Résultat enregistré par l'organisation. En attente que les autres tables de ce tour terminent."
           : "Allez, donnez votre score aux organisateurs une fois la partie finie !"}
       </p>
+      <p className="text-xs font-semibold text-orange-label mb-2">
+        👆 Touche un joueur pour voir son historique des tournois précédents.
+      </p>
       <ul className="flex flex-col gap-2">
         {view.seatmates
           .slice()
@@ -264,6 +279,8 @@ function TableView({
             <SeatmateRow
               key={s.player.id}
               name={s.player.name}
+              isMe={s.player.id === meId}
+              history={tableHistory?.available ? tableHistory.histories?.[s.player.id] : undefined}
               onOpenHistory={setHistoryName}
               right={
                 s.finishRank ? (
@@ -273,6 +290,11 @@ function TableView({
             />
           ))}
       </ul>
+      {tableHistory?.available && (
+        <p className="text-caramel text-xs mt-3">
+          🏅 = rang au classement officiel des tournois précédents.
+        </p>
+      )}
 
       <PlayerHistoryModal name={historyName} onClose={() => setHistoryName(null)} />
     </Card>
@@ -328,28 +350,69 @@ function RoundRulesCard({ rules }: { rules: RoundRules }) {
   );
 }
 
-/** A table row for one seatmate, whose name can be tapped to open their
- * historical record from past tournaments in a popup (read live, nothing
- * stored here). */
+/** "1er", "4e"… + "ex æquo" when several players share that rank. */
+function rankText(rank: number, ties: number | undefined) {
+  return `${rank === 1 ? "1er" : `${rank}e`}${(ties ?? 1) > 1 ? " ex æquo" : ""}`;
+}
+
+/** One-line summary under a player's name: official rank, points, tournaments played. */
+function HistoryLine({ history }: { history: PlayerHistory | undefined }) {
+  if (!history?.available) return null;
+  if ((history.tournaments ?? 0) === 0) {
+    return <span className="block text-xs text-caramel">🎲 Premier tournoi</span>;
+  }
+  const n = history.tournaments ?? 0;
+  return (
+    <span className="block text-xs text-caramel">
+      {history.rank != null && (
+        <span className="font-bold text-accent">
+          🏅 {rankText(history.rank, history.rankTies)}
+          {" · "}
+        </span>
+      )}
+      {history.totalPoints} pts · {n} tournoi{n > 1 ? "s" : ""}
+    </span>
+  );
+}
+
+/** A table row for one seatmate. The whole left side is a button opening
+ * their full record from past tournaments in a popup (read live, nothing
+ * stored here); the official rank is summarised right under the name. */
 function SeatmateRow({
   name,
+  isMe,
+  history,
   right,
   onOpenHistory,
 }: {
   name: string;
+  isMe: boolean;
+  history: PlayerHistory | undefined;
   right: React.ReactNode;
   onOpenHistory: (name: string) => void;
 }) {
   return (
-    <li className="flex items-center justify-between rounded-lg bg-cream-row border border-separator px-4 py-2">
+    <li className="flex items-center gap-3 rounded-lg bg-cream-row border border-separator px-4 py-2">
       <button
         type="button"
         onClick={() => onOpenHistory(name)}
-        className="font-medium text-left underline decoration-dotted decoration-caramel/50 underline-offset-2"
+        className="min-w-0 flex-1 text-left"
+        aria-label={`Voir l'historique de ${name}`}
       >
-        {name}
+        <span className="flex items-center gap-2">
+          <span className="font-medium">{name}</span>
+          {isMe && (
+            <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-bold text-accent">
+              toi
+            </span>
+          )}
+        </span>
+        <HistoryLine history={history} />
       </button>
       {right}
+      <span aria-hidden className="text-lg leading-none text-caramel">
+        ›
+      </span>
     </li>
   );
 }
@@ -359,6 +422,9 @@ type PlayerHistory = {
   tournaments?: number;
   totalPoints?: number;
   entries?: { tournoi: string; resultat: string; points: number }[];
+  rank?: number | null;
+  rankTies?: number;
+  rankedPlayers?: number;
 };
 
 const AVATAR_COLORS = ["#1565C0", "#E8850A", "#2E7D32", "#D32F2F", "#8A5A00", "#6A1B9A"];
@@ -448,6 +514,12 @@ function PlayerHistoryModal({ name, onClose }: { name: string | null; onClose: (
             </div>
             <div>
               <p className="text-lg font-extrabold text-ink leading-tight">{name}</p>
+              {history?.available && history.rank != null && (
+                <p className="text-sm font-bold text-accent">
+                  🏅 {rankText(history.rank, history.rankTies)}
+                  {history.rankedPlayers ? ` sur ${history.rankedPlayers}` : ""} au classement officiel
+                </p>
+              )}
               {history?.available && (history.tournaments ?? 0) > 0 && (
                 <p className="text-sm text-caramel">
                   {history.totalPoints} pts (top 3) · {history.tournaments} tournoi
