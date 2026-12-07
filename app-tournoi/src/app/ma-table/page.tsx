@@ -357,7 +357,9 @@ function SeatmateRow({
         aria-label={`Voir l'historique de ${name}`}
       >
         <span className="flex items-center gap-2">
-          <span className="font-medium">{name}</span>
+          <span className="font-medium underline decoration-dotted decoration-caramel/50 underline-offset-2">
+            {name}
+          </span>
           {isMe && (
             <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-bold text-accent">
               toi
