@@ -425,3 +425,74 @@ export async function clearColumn(tab: string, column: string) {
   });
   invalidate(tab);
 }
+
+/** Uncached read of another spreadsheet (e.g. the HelloAsso participants list). */
+export async function readExternalFresh<T extends Record<string, string>>(
+  spreadsheetId: string,
+  tab: string
+): Promise<SheetRecord<T>[]> {
+  const res = await getSheetsApi().spreadsheets.values.get({
+    spreadsheetId,
+    range: `'${tab}'!A:Z`,
+  });
+  return rowsToRecords<T>((res.data.values as string[][]) ?? []);
+}
+
+/** Raw rows of a tab (header first), skipping the cache. */
+export async function readTabRaw(tab: string): Promise<string[][]> {
+  invalidate(tab);
+  return getRawValues(tab);
+}
+
+/**
+ * Replaces every data row of a tab (header row kept as given), clearing any
+ * leftover rows below. Cell formatting and the sheet's styling are kept; a
+ * `checkboxColumn` gets Sheets checkboxes on exactly the written rows.
+ */
+export async function rewriteTab(
+  tab: string,
+  header: string[],
+  rows: string[][],
+  checkboxColumn?: string
+) {
+  if (DEMO_MODE) {
+    demoStore.set(tab, [header, ...rows.map((r) => [...r])]);
+    invalidate(tab);
+    return;
+  }
+  const api = getSheetsApi();
+  const spreadsheetId = getSheetId();
+  const lastCol = columnLetter(header.length - 1);
+  await api.spreadsheets.values.clear({ spreadsheetId, range: `${tab}!A2:Z` });
+  await api.spreadsheets.values.update({
+    spreadsheetId,
+    range: `${tab}!A1:${lastCol}${rows.length + 1}`,
+    valueInputOption: "RAW",
+    requestBody: { values: [header, ...rows] },
+  });
+
+  const checkboxIdx = checkboxColumn ? header.indexOf(checkboxColumn) : -1;
+  if (checkboxIdx !== -1) {
+    const meta = await api.spreadsheets.get({ spreadsheetId, fields: "sheets.properties" });
+    const sheetId = meta.data.sheets?.find((s) => s.properties?.title === tab)?.properties?.sheetId;
+    if (sheetId != null) {
+      const col = { startColumnIndex: checkboxIdx, endColumnIndex: checkboxIdx + 1 };
+      await api.spreadsheets.batchUpdate({
+        spreadsheetId,
+        requestBody: {
+          requests: [
+            // Nothing below the players: an unchecked box there would read as a phantom row.
+            { setDataValidation: { range: { sheetId, startRowIndex: rows.length + 1, ...col } } },
+            {
+              setDataValidation: {
+                range: { sheetId, startRowIndex: 1, endRowIndex: rows.length + 1, ...col },
+                rule: { condition: { type: "BOOLEAN" }, showCustomUi: true, strict: true },
+              },
+            },
+          ],
+        },
+      });
+    }
+  }
+  invalidate(tab);
+}

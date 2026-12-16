@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "sync:participants": "npx -y tsx --env-file=.env.local scripts/sync-participants.ts"
   },
   "dependencies": {
     "googleapis": "^180.0.0",

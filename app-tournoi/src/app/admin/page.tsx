@@ -444,6 +444,10 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
           </Section>
         )}
 
+        <Section title="📋 Inscrits HelloAsso">
+          <ParticipantsSync tournamentStarted={data.tournamentStarted} onDone={refresh} />
+        </Section>
+
         <Section title="🔮 Paris sur le vainqueur">
           <BetsAdmin bets={data.bets} playerCount={data.playerCount} onChanged={refresh} />
         </Section>
@@ -1222,5 +1226,140 @@ function LateJoin({
       )}
       {msg && <p className={`mt-2 text-sm font-medium ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</p>}
     </div>
+  );
+}
+
+/* ───────────────────────── Import des inscrits HelloAsso ───────────────────────── */
+
+type SyncReport = {
+  sourceCount: number;
+  toAdd: { name: string; team: string }[];
+  teamFilled: { name: string; team: string }[];
+  teamDiffers: { name: string; inApp: string; inHelloAsso: string }[];
+  missing: { id: string; name: string }[];
+  removed: { id: string; name: string }[];
+  skipped: { name: string; reason: string }[];
+  duplicates: string[];
+  applied: boolean;
+  totalAfter: number;
+};
+
+function ParticipantsSync({
+  tournamentStarted,
+  onDone,
+}: {
+  tournamentStarted: boolean;
+  onDone: () => void;
+}) {
+  const [report, setReport] = useState<SyncReport | null>(null);
+  const [removeMissing, setRemoveMissing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(apply: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/participants", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apply, removeMissing: removeMissing && !tournamentStarted }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error ?? "Erreur.");
+        return;
+      }
+      setReport(json);
+      if (json.applied) onDone();
+    } catch {
+      setError("Impossible de contacter le serveur.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const willChange =
+    report && (report.toAdd.length > 0 || report.teamFilled.length > 0 || (removeMissing && report.missing.length > 0));
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-caramel text-sm">
+        Met à jour l&apos;onglet <code>Players</code> à partir du Sheet « Participants Palificup » (billets
+        « Place joueur » validés). Seuls le nom et l&apos;équipe sont copiés. Les joueurs déjà présents gardent
+        leur pari, leur pointage et l&apos;équipe choisie dans l&apos;appli.
+      </p>
+      {!tournamentStarted && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={removeMissing}
+            onChange={(e) => {
+              setRemoveMissing(e.target.checked);
+              setReport(null);
+            }}
+            className="h-4 w-4 accent-accent"
+          />
+          Retirer aussi les joueurs qui ne sont pas inscrits (ex. joueurs de test)
+        </label>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => run(false)}
+          disabled={busy}
+          className="rounded-lg border border-accent px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:opacity-50"
+        >
+          {busy ? "…" : "1. Voir ce qui va changer"}
+        </button>
+        {report && !report.applied && willChange && (
+          <button
+            onClick={() => {
+              if (confirm(`Mettre à jour l'onglet Players ? ${report.totalAfter} joueurs après import.`)) run(true);
+            }}
+            disabled={busy}
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white hover:bg-[#c94400] disabled:opacity-50"
+          >
+            2. Appliquer l&apos;import
+          </button>
+        )}
+      </div>
+      {error && <p className="text-sm font-medium text-bad">{error}</p>}
+      {report && (
+        <div className="rounded-lg border border-separator bg-cream-row p-4 text-sm">
+          <p className="mb-2 font-bold text-ink">
+            {report.applied
+              ? `✅ Import appliqué : ${report.totalAfter} joueurs dans l'appli.`
+              : willChange
+                ? `Aperçu (rien n'est encore écrit) : ${report.totalAfter} joueurs après import.`
+                : "✅ L'appli est déjà à jour avec les inscrits."}
+          </p>
+          <p className="mb-2 text-caramel">{report.sourceCount} inscrits « Place joueur » validés dans HelloAsso.</p>
+          <ReportList title="À ajouter" items={report.toAdd.map((a) => `${a.name}${a.team ? ` · ${a.team}` : ""}`)} />
+          <ReportList title="Équipe complétée" items={report.teamFilled.map((t) => `${t.name} → ${t.team}`)} />
+          <ReportList
+            title="Équipe différente (on garde celle de l'appli)"
+            items={report.teamDiffers.map((t) => `${t.name} : appli « ${t.inApp} », HelloAsso « ${t.inHelloAsso} »`)}
+          />
+          <ReportList
+            title={removeMissing ? "Seront retirés (pas inscrits)" : "Dans l'appli mais pas inscrits (gardés)"}
+            items={report.missing.map((m) => m.name)}
+          />
+          <ReportList title="Ignorés" items={report.skipped.map((x) => `${x.name} (${x.reason})`)} />
+          <ReportList title="En double dans HelloAsso" items={report.duplicates} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReportList({ title, items }: { title: string; items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <details className="mb-1">
+      <summary className="cursor-pointer font-semibold text-ink">
+        {title} ({items.length})
+      </summary>
+      <p className="mt-1 text-caramel">{items.join(", ")}</p>
+    </details>
   );
 }
