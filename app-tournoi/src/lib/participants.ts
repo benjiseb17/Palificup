@@ -90,6 +90,11 @@ export function planParticipantsSync(
   };
 
   const byKey = new Map(rows.map((r) => [normalizeName(r[iName]), r]));
+  const teamSpelling = new Map<string, string>();
+  rows.forEach((r) => {
+    const t = (r[iTeam] ?? "").trim();
+    if (t && !teamSpelling.has(normalizeName(t))) teamSpelling.set(normalizeName(t), t);
+  });
   const seen = new Set<string>();
   const matched = new Set<string[]>();
 
@@ -116,8 +121,18 @@ export function planParticipantsSync(
     }
     seen.add(key);
 
-    const teamRaw = (p.Équipe ?? "").trim();
-    const team = NO_TEAM.has(normalizeName(teamRaw)) ? "" : teamRaw;
+    const teamRaw = (p.Équipe ?? "").trim().replace(/\s+/g, " ");
+    // Some people type their e-mail in the team field: never copy it (teams are public).
+    const looksLikeContact = /@|^\+?\d[\d .]{7,}$/.test(teamRaw);
+    let team = NO_TEAM.has(normalizeName(teamRaw)) || looksLikeContact ? "" : teamRaw;
+    if (looksLikeContact) report.skipped.push({ name, reason: "équipe ignorée (e-mail ou téléphone saisi à la place)" });
+    // "THASSOS" and "Thassos" are the same team: keep one spelling, the app's
+    // if it already exists there, otherwise the first one seen.
+    if (team) {
+      const k = normalizeName(team);
+      team = teamSpelling.get(k) ?? team;
+      teamSpelling.set(k, team);
+    }
     const existing = byKey.get(key) ?? byKey.get(normalizeName(`${last} ${first}`));
     if (existing) {
       matched.add(existing);

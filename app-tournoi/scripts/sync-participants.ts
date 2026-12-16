@@ -11,6 +11,7 @@ import { getRounds } from "../src/lib/rounds";
 const apply = process.argv.includes("--apply");
 const removeMissing = process.argv.includes("--remove-missing");
 
+async function main() {
 const report = await syncParticipants({
   apply,
   removeMissing,
@@ -25,3 +26,9 @@ console.log(`\nDans l'appli mais pas dans les inscrits (${report.missing.length}
 console.log(`\nIgnorés (${report.skipped.length}) :\n${list(report.skipped.map((s) => `${s.name} (${s.reason})`))}`);
 if (report.duplicates.length) console.log(`\nEn double dans HelloAsso :\n${list(report.duplicates)}`);
 console.log(`\n${apply ? (report.applied ? "✅ Écrit dans l'onglet Players" : "Rien à changer") : "Aperçu seulement (ajoute --apply pour écrire)"} · ${report.totalAfter} joueurs après import.`);
+}
+
+main().catch((e) => {
+  console.error("Erreur :", e?.message ?? e);
+  process.exit(1);
+});
