@@ -68,6 +68,13 @@ type StatusResponse = {
   };
   playerCount: number;
   tournamentStarted: boolean;
+  bets: {
+    locked: boolean;
+    totalBets: number;
+    top: { name: string; count: number }[];
+    winner: string | null;
+    winners: string[];
+  };
   demoMode: boolean;
   repechageEnabled: boolean;
   tableTargets: TableTargets;
@@ -265,6 +272,9 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
             <Link href="/classement" className="text-sm font-semibold text-orange-label underline underline-offset-2">
               🏆 Classement
             </Link>
+            <Link href="/paris" className="text-sm font-semibold text-orange-label underline underline-offset-2">
+              🔮 Paris
+            </Link>
           </span>
         }
       />
@@ -400,16 +410,46 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
           </Section>
         )}
 
+        <Section title="🔮 Paris sur le vainqueur">
+          <p className="text-caramel text-sm mb-3">
+            {data.bets.totalBets} pari{data.bets.totalBets > 1 ? "s" : ""} sur {data.playerCount} joueurs ·{" "}
+            {data.bets.locked ? "fermés (Poules terminées)" : "ouverts jusqu'à la fin des Poules"}
+          </p>
+          {data.bets.top.length > 0 && (
+            <ol className="mb-3 flex flex-col gap-1 text-sm">
+              {data.bets.top.map((p, i) => (
+                <li key={p.name}>
+                  {i + 1}. <span className="font-semibold">{p.name}</span>{" "}
+                  <span className="text-caramel">— {p.count} vote{p.count > 1 ? "s" : ""}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {data.bets.winner && (
+            <div className="rounded-lg border-2 border-gold bg-gold/15 px-4 py-3 text-sm">
+              <p className="font-bold text-ink">
+                🎁 Lots à remettre ({data.bets.winners.length}) — vainqueur : {data.bets.winner}
+              </p>
+              <p className="text-caramel">
+                {data.bets.winners.length > 0 ? data.bets.winners.join(", ") : "Personne n'avait parié sur lui."}
+              </p>
+            </div>
+          )}
+          <Link href="/paris" className="mt-2 inline-block text-sm font-semibold text-orange-label underline underline-offset-2">
+            Tableau des paris complet →
+          </Link>
+        </Section>
+
         {data.tournamentStarted && (
           <Section title="Nouveau tournoi">
             <p className="text-caramel text-sm mb-3">
-              Efface toutes les tables et tous les résultats pour repartir de zéro. Les joueurs et
+              Efface toutes les tables, tous les résultats et tous les paris pour repartir de zéro. Les joueurs et
               le format sont conservés, puis tu pourras relancer le tournoi.
             </p>
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={() => {
-                  if (confirm("Effacer toutes les tables et tous les résultats du tournoi en cours ?"))
+                  if (confirm("Effacer toutes les tables, tous les résultats et tous les paris du tournoi en cours ?"))
                     call("/api/admin/reset");
                 }}
                 disabled={busy !== null}

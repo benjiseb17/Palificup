@@ -7,6 +7,7 @@ import {
   rankedSeats,
   type TableState,
 } from "@/lib/bracket";
+import { betsLocked, tallyBets } from "@/lib/bets";
 import { isAdmin } from "@/lib/session";
 import { loadTournamentData, qualifiersForRound } from "@/lib/tournament";
 
@@ -75,6 +76,16 @@ export async function GET() {
     config,
     playerCount: players.length,
     tournamentStarted: rounds.length > 0,
+    bets: (() => {
+      const t = tallyBets(players, rounds, seats);
+      return {
+        locked: betsLocked(rounds, seats),
+        totalBets: t.totalBets,
+        top: t.picks.slice(0, 5).map((p) => ({ name: p.name, count: p.count })),
+        winner: t.winner?.name ?? null,
+        winners: t.winners.map((w) => w.name),
+      };
+    })(),
     demoMode: process.env.DEMO_MODE === "1",
     repechageEnabled,
     tableTargets,

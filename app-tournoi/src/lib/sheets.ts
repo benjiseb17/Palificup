@@ -350,3 +350,78 @@ export async function updateRowCells(
   });
   invalidate(tab);
 }
+
+/**
+ * Index of a column by its header name, adding the header in the first free
+ * column if the tab doesn't have it yet (lets a new column, e.g. Players'
+ * `bet`, appear without anyone editing the Sheet by hand).
+ */
+async function columnIndexFor(tab: string, column: string): Promise<number> {
+  invalidate(tab);
+  const values = await getRawValues(tab);
+  const header = values[0] ?? [];
+  const existing = header.indexOf(column);
+  if (existing !== -1) return existing;
+  const idx = header.length;
+  if (DEMO_MODE) {
+    const store = demoStore.get(tab) ?? [[]];
+    store[0] = [...header, column];
+    demoStore.set(tab, store);
+  } else {
+    await getSheetsApi().spreadsheets.values.update({
+      spreadsheetId: getSheetId(),
+      range: `${tab}!${columnLetter(idx)}1`,
+      valueInputOption: "RAW",
+      requestBody: { values: [[column]] },
+    });
+  }
+  invalidate(tab);
+  return idx;
+}
+
+/** Writes one cell of an existing row, locating the column by its header name. */
+export async function setCellByHeader(
+  tab: string,
+  rowNumber: number,
+  column: string,
+  value: string
+) {
+  const colIdx = await columnIndexFor(tab, column);
+  if (DEMO_MODE) {
+    const store = demoStore.get(tab);
+    const row = store?.[rowNumber - 1];
+    if (!row) return;
+    while (row.length <= colIdx) row.push("");
+    row[colIdx] = value;
+    invalidate(tab);
+    return;
+  }
+  await getSheetsApi().spreadsheets.values.update({
+    spreadsheetId: getSheetId(),
+    range: `${tab}!${columnLetter(colIdx)}${rowNumber}`,
+    valueInputOption: "RAW",
+    requestBody: { values: [[value]] },
+  });
+  invalidate(tab);
+}
+
+/** Empties a column (header kept) — no-op if the tab has no such column. */
+export async function clearColumn(tab: string, column: string) {
+  invalidate(tab);
+  const values = await getRawValues(tab);
+  const colIdx = (values[0] ?? []).indexOf(column);
+  if (colIdx === -1) return;
+  if (DEMO_MODE) {
+    values.slice(1).forEach((row) => {
+      if (row.length > colIdx) row[colIdx] = "";
+    });
+    invalidate(tab);
+    return;
+  }
+  const letter = columnLetter(colIdx);
+  await getSheetsApi().spreadsheets.values.clear({
+    spreadsheetId: getSheetId(),
+    range: `${tab}!${letter}2:${letter}`,
+  });
+  invalidate(tab);
+}

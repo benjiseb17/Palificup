@@ -40,6 +40,9 @@ export default function ClassementPage() {
         subtitle="Classement officiel"
         right={
           <span className="flex items-center gap-4">
+            <Link href="/paris" className="text-sm font-semibold text-orange-label underline underline-offset-2">
+              🔮 Paris
+            </Link>
             <Link href="/regles" className="text-sm font-semibold text-orange-label underline underline-offset-2">
               📖 Règles
             </Link>

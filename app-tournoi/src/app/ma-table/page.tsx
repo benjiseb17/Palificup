@@ -8,8 +8,15 @@ import LogoutButton from "@/components/LogoutButton";
 import SiteHeader from "@/components/SiteHeader";
 
 type Player = { id: string; name: string; team: string };
+type BetInfo = {
+  pick: { id: string; name: string } | null;
+  locked: boolean;
+  outcome: "won" | "lost" | null;
+  candidates: Player[];
+};
 type MeResponse = {
   player: Player;
+  bet: BetInfo;
   view: ApiView;
   teamChangeLocked: boolean;
   availableTeams: string[];
@@ -53,7 +60,13 @@ export default function MaTablePage() {
       <SiteHeader
         subtitle="Ma table"
         right={
-          <span className="flex items-center gap-4">
+          <span className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
+            <Link
+              href="/paris"
+              className="text-sm font-semibold text-orange-label underline underline-offset-2"
+            >
+              🔮 Paris
+            </Link>
             <Link
               href="/regles"
               className="text-sm font-semibold text-orange-label underline underline-offset-2"
@@ -82,12 +95,33 @@ export default function MaTablePage() {
 }
 
 function Content({ data, mutate }: { data: MeResponse; mutate: () => void }) {
-  const { player, view, teamChangeLocked, availableTeams } = data;
+  const { player, view, teamChangeLocked, availableTeams, bet } = data;
+  const [tutoOpen, setTutoOpen] = useState(() => !hasSeenTuto(player.id));
+
+  function closeTuto() {
+    markTutoSeen(player.id);
+    setTutoOpen(false);
+  }
 
   return (
     <main className="flex flex-1 flex-col px-6 py-8 max-w-md w-full mx-auto">
-      <p className="text-sm text-caramel mb-1">Bonjour</p>
-      <h1 className="text-2xl font-extrabold mb-4 text-ink">{player.name}</h1>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-caramel mb-1">Bonjour</p>
+          <h1 className="text-2xl font-extrabold mb-4 text-ink">{player.name}</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => setTutoOpen(true)}
+          className="mt-1 shrink-0 rounded-full border border-separator bg-cream-alt px-3 py-1 text-xs font-bold text-orange-label"
+        >
+          ❓ Tuto
+        </button>
+      </div>
+
+      {tutoOpen && <Tutorial name={player.name} onClose={closeTuto} />}
+
+      <BetSection bet={bet} meId={player.id} onChanged={() => mutate()} />
 
       <TeamSection
         player={player}
@@ -552,4 +586,279 @@ function Card({ children }: { children: React.ReactNode }) {
 
 function Centered({ children }: { children: React.ReactNode }) {
   return <main className="flex flex-1 items-center justify-center">{children}</main>;
+}
+
+/* ───────────────────────── Pari sur le vainqueur ───────────────────────── */
+
+function BetSection({
+  bet,
+  meId,
+  onChanged,
+}: {
+  bet: BetInfo;
+  meId: string;
+  onChanged: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function choose(pickId: string) {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/me/bet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pickId }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error ?? "Erreur.");
+        return;
+      }
+      setEditing(false);
+      setQuery("");
+      onChanged();
+    } catch {
+      setError("Impossible de contacter le serveur.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const box = "mb-6 rounded-lg border-2 border-accent/40 bg-cream-alt px-4 py-3";
+  const title = (
+    <p className="text-xs font-bold uppercase tracking-widest text-orange-label mb-1">
+      🔮 Mon pari : qui va gagner ?
+    </p>
+  );
+
+  if (bet.outcome === "won") {
+    return (
+      <div className="mb-6 rounded-lg border-2 border-gold bg-gold/15 px-4 py-3">
+        {title}
+        <p className="text-lg font-extrabold text-ink">🎁 Bien vu, tu as gagné un lot !</p>
+        <p className="text-sm text-caramel">
+          {bet.pick?.name} a remporté la Palificup. Va récupérer ton lot auprès de l&apos;organisation.
+        </p>
+      </div>
+    );
+  }
+  if (bet.outcome === "lost") {
+    return (
+      <div className={box}>
+        {title}
+        <p className="font-semibold text-ink">Tu avais misé sur {bet.pick?.name}.</p>
+        <p className="text-sm text-caramel">Pas cette fois… Rendez-vous à la prochaine édition !</p>
+      </div>
+    );
+  }
+  if (bet.locked) {
+    return (
+      <div className={box}>
+        {title}
+        <p className="font-semibold text-ink">
+          {bet.pick ? `Tu as misé sur ${bet.pick.name}` : "Tu n'as pas parié"}
+        </p>
+        <p className="text-xs text-caramel mt-1">
+          Paris fermés : les Poules sont terminées.{" "}
+          {bet.pick && "Si ton joueur gagne la Grande Finale, tu repars avec un lot 🎁"}
+        </p>
+        <Link href="/paris" className="mt-1 inline-block text-xs font-semibold text-orange-label underline underline-offset-2">
+          Voir le tableau des paris →
+        </Link>
+      </div>
+    );
+  }
+
+  if (bet.pick && !editing) {
+    return (
+      <div className={box}>
+        {title}
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-semibold text-ink">Tu as misé sur {bet.pick.name}</p>
+          <button
+            onClick={() => setEditing(true)}
+            className="shrink-0 rounded-lg border border-separator bg-white px-3 py-1.5 text-xs font-bold text-orange-label"
+          >
+            Changer
+          </button>
+        </div>
+        <p className="text-xs text-caramel mt-1">
+          Modifiable jusqu&apos;à la fin des Poules. S&apos;il gagne la Grande Finale, tu repars avec un lot 🎁
+        </p>
+      </div>
+    );
+  }
+
+  const q = normalize(query);
+  const matches = q
+    ? bet.candidates.filter((c) => normalize(c.name).includes(q) || normalize(c.team).includes(q))
+    : [];
+
+  return (
+    <div className={box}>
+      {title}
+      <p className="text-sm text-caramel mb-2">
+        Parie sur le vainqueur de la Palificup avant la fin des Poules. S&apos;il gagne, tu repars avec
+        un lot 🎁
+      </p>
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Tape le nom d'un joueur…"
+        className="w-full rounded-lg border border-separator bg-white px-3 py-2 text-sm"
+      />
+      {matches.length > 0 && (
+        <ul className="mt-2 max-h-56 overflow-y-auto rounded-lg border border-separator bg-white">
+          {matches.slice(0, 30).map((c) => (
+            <li key={c.id}>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => choose(c.id)}
+                className="flex w-full items-center justify-between gap-2 border-b border-separator px-3 py-2 text-left text-sm last:border-b-0 hover:bg-cream-row disabled:opacity-50"
+              >
+                <span className="font-medium">
+                  {c.name}
+                  {c.id === meId && <span className="text-caramel"> (toi)</span>}
+                </span>
+                {c.team && <span className="truncate text-xs text-caramel">{c.team}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {q && matches.length === 0 && <p className="mt-2 text-xs text-caramel">Aucun joueur trouvé.</p>}
+      <div className="mt-2 flex items-center justify-between">
+        <Link href="/paris" className="text-xs font-semibold text-orange-label underline underline-offset-2">
+          Voir qui est le plus choisi →
+        </Link>
+        {editing && (
+          <button onClick={() => setEditing(false)} className="text-xs font-semibold text-caramel underline">
+            Annuler
+          </button>
+        )}
+      </div>
+      {error && <p className="text-bad text-xs mt-1 font-medium">{error}</p>}
+    </div>
+  );
+}
+
+function normalize(s: string) {
+  return s
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+}
+
+/* ───────────────────────── Tuto première connexion ───────────────────────── */
+
+const TUTO_KEY = (playerId: string) => `palificup_tuto_vu_${playerId}`;
+
+function hasSeenTuto(playerId: string) {
+  try {
+    return window.localStorage.getItem(TUTO_KEY(playerId)) === "1";
+  } catch {
+    return true;
+  }
+}
+
+function markTutoSeen(playerId: string) {
+  try {
+    window.localStorage.setItem(TUTO_KEY(playerId), "1");
+  } catch {
+    // Private browsing: the tuto will just show again next time.
+  }
+}
+
+const TUTO_STEPS: { emoji: string; title: string; text: string }[] = [
+  {
+    emoji: "👋",
+    title: "Bienvenue sur ton espace joueur",
+    text: "Garde cette page ouverte pendant tout le tournoi : elle se met à jour toute seule à chaque tour.",
+  },
+  {
+    emoji: "🎲",
+    title: "Ta table",
+    text: "Ici s'affichent ton numéro de table, les joueurs avec qui tu joues et les règles du tour (combien se qualifient). Ce sont les organisateurs qui saisissent les résultats.",
+  },
+  {
+    emoji: "🕵️",
+    title: "Espionne tes adversaires",
+    text: "Touche le nom d'un joueur de ta table (souligné en pointillés) pour voir son classement français et ses résultats aux tournois précédents.",
+  },
+  {
+    emoji: "🔮",
+    title: "Parie sur le vainqueur",
+    text: "Choisis le joueur qui, selon toi, va gagner la Palificup. Tu peux changer d'avis jusqu'à la fin des Poules. S'il gagne, tu repars avec un lot 🎁",
+  },
+  {
+    emoji: "👥",
+    title: "Ton équipe",
+    text: "Rejoins ton équipe dans « Mon équipe » avant la fin des Poules : tes points comptent aussi pour le classement par équipe.",
+  },
+  {
+    emoji: "🏆",
+    title: "Classement, paris et règles",
+    text: "En haut de la page : le classement en direct, le tableau des paris (qui est le plus choisi) et les règles du Perudo. Tu peux revoir ce tuto avec le bouton ❓ Tuto.",
+  },
+];
+
+function Tutorial({ name, onClose }: { name: string; onClose: () => void }) {
+  const [step, setStep] = useState(0);
+  const current = TUTO_STEPS[step];
+  const last = step === TUTO_STEPS.length - 1;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tutoriel de l'espace joueur"
+    >
+      <div className="w-full max-w-sm rounded-2xl bg-cream-header p-6 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <span className="text-xs font-bold uppercase tracking-widest text-orange-label">
+            Tuto · {step + 1}/{TUTO_STEPS.length}
+          </span>
+          <button onClick={onClose} className="text-xs font-semibold text-caramel underline">
+            Passer
+          </button>
+        </div>
+        <p className="mb-2 text-4xl">{current.emoji}</p>
+        <h2 className="mb-2 text-xl font-extrabold text-ink">
+          {step === 0 ? `${current.title}, ${name.split(" ")[0]} !` : current.title}
+        </h2>
+        <p className="mb-6 text-sm leading-relaxed text-caramel">{current.text}</p>
+        <div className="mb-4 flex justify-center gap-1.5">
+          {TUTO_STEPS.map((_, i) => (
+            <span
+              key={i}
+              className={`h-1.5 rounded-full ${i === step ? "w-5 bg-accent" : "w-1.5 bg-separator"}`}
+            />
+          ))}
+        </div>
+        <div className="flex gap-2">
+          {step > 0 && (
+            <button
+              onClick={() => setStep(step - 1)}
+              className="flex-1 rounded-lg border border-separator bg-white py-2.5 text-sm font-bold text-orange-label"
+            >
+              ← Retour
+            </button>
+          )}
+          <button
+            onClick={() => (last ? onClose() : setStep(step + 1))}
+            className="flex-1 rounded-lg bg-accent py-2.5 text-sm font-bold text-white hover:bg-[#c94400]"
+          >
+            {last ? "C'est parti ! 🎲" : "Suivant →"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
