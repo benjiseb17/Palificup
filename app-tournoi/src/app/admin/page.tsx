@@ -82,6 +82,12 @@ type StatusResponse = {
   drawCount: number;
   hasPresenceColumn: boolean;
   tournamentStarted: boolean;
+  lateJoin: {
+    possible: boolean;
+    reason: string | null;
+    unseated: { id: string; name: string }[];
+    tables: { round_id: string; table_number: number; seatCount: number }[];
+  };
   bets: BetsStatus;
   demoMode: boolean;
   repechageEnabled: boolean;
@@ -347,6 +353,9 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
         ) : (
           <Section title="Phase de Poules">
             <TableList tables={data.poules.tables} />
+            {data.bracketA.status === "waiting-poules" || data.bracketA.status === "not-generated" ? (
+              <LateJoin lateJoin={data.lateJoin} onDone={refresh} />
+            ) : null}
             <p className="text-caramel text-xs mt-2">
               Rien ne se lance automatiquement : une fois toutes les poules terminées, clique
               ci-dessous pour générer le Tableau A (et B).
@@ -1084,6 +1093,134 @@ function BetsAdmin({
       <Link href="/paris" className="text-sm font-semibold text-orange-label underline underline-offset-2">
         Tableau des paris public →
       </Link>
+    </div>
+  );
+}
+
+/* ───────────────────────── Retardataire ───────────────────────── */
+
+function LateJoin({
+  lateJoin,
+  onDone,
+}: {
+  lateJoin: StatusResponse["lateJoin"];
+  onDone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [playerId, setPlayerId] = useState("");
+  const [name, setName] = useState("");
+  const [roundId, setRoundId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch("/api/admin/late-player", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          playerId ? { playerId, round_id: roundId || undefined } : { name, round_id: roundId || undefined }
+        ),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setMsg({ ok: false, text: json.error ?? "Erreur." });
+        return;
+      }
+      setMsg({ ok: true, text: `✅ ${json.message}` });
+      setPlayerId("");
+      setName("");
+      setRoundId("");
+      onDone();
+    } catch {
+      setMsg({ ok: false, text: "Impossible de contacter le serveur." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <div className="mt-3">
+        <button
+          onClick={() => setOpen(true)}
+          className="rounded-lg border border-accent px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10"
+        >
+          ➕ Ajouter un retardataire
+        </button>
+        {msg && <p className={`mt-1 text-sm font-medium ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-lg border border-separator bg-cream-row p-4">
+      <div className="mb-2 flex items-center justify-between">
+        <p className="font-bold text-ink">➕ Ajouter un retardataire</p>
+        <button onClick={() => setOpen(false)} className="text-xs font-semibold text-caramel underline">
+          Fermer
+        </button>
+      </div>
+      {!lateJoin.possible ? (
+        <p className="text-sm text-bad">{lateJoin.reason}</p>
+      ) : (
+        <>
+          <p className="mb-3 text-xs text-caramel">
+            Il est placé dans une poule qui n&apos;a pas encore de résultat (par défaut la moins remplie). Il sera
+            aussi coché présent dans le Sheet.
+          </p>
+          <div className="flex flex-col gap-2">
+            <select
+              value={playerId}
+              onChange={(e) => {
+                setPlayerId(e.target.value);
+                if (e.target.value) setName("");
+              }}
+              className="rounded-lg border border-separator bg-white px-3 py-2 text-sm"
+            >
+              <option value="">— Inscrit non placé ({lateJoin.unseated.length}) —</option>
+              {lateJoin.unseated.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <input
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (e.target.value) setPlayerId("");
+              }}
+              placeholder="…ou nom d'un nouveau joueur (pas dans la liste)"
+              className="rounded-lg border border-separator bg-white px-3 py-2 text-sm"
+            />
+            <select
+              value={roundId}
+              onChange={(e) => setRoundId(e.target.value)}
+              className="rounded-lg border border-separator bg-white px-3 py-2 text-sm"
+            >
+              <option value="">
+                Automatique — table {lateJoin.tables[0]?.table_number} ({lateJoin.tables[0]?.seatCount} joueurs)
+              </option>
+              {lateJoin.tables.map((t) => (
+                <option key={t.round_id} value={t.round_id}>
+                  Table {t.table_number} ({t.seatCount} joueurs)
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={submit}
+              disabled={busy || (!playerId && !name.trim())}
+              className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white hover:bg-[#c94400] disabled:opacity-50"
+            >
+              {busy ? "…" : "Placer à une table"}
+            </button>
+          </div>
+        </>
+      )}
+      {msg && <p className={`mt-2 text-sm font-medium ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</p>}
     </div>
   );
 }

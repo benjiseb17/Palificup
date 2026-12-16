@@ -8,6 +8,7 @@ import {
   type TableState,
 } from "@/lib/bracket";
 import { betSettings, betsLocked, tallyBets } from "@/lib/bets";
+import { lateJoinOptions } from "@/lib/lateJoin";
 import { playersForDraw } from "@/lib/players";
 import { isAdmin } from "@/lib/session";
 import { loadTournamentData, qualifiersForRound } from "@/lib/tournament";
@@ -81,6 +82,7 @@ export async function GET() {
     drawCount: playersForDraw(players).players.length,
     hasPresenceColumn: playersForDraw(players).hasPresenceColumn,
     tournamentStarted: rounds.length > 0,
+    lateJoin: lateJoinOptions(players, rounds, seats),
     bets: (() => {
       const t = tallyBets(players, rounds, seats);
       return {
