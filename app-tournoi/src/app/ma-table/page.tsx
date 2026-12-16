@@ -30,6 +30,7 @@ type RoundRules =
   | { kind: "final" };
 type ApiView =
   | { status: "not-started" }
+  | { status: "not-drawn"; notCheckedIn: boolean }
   | {
       status: "playing" | "waiting-table-results";
       round: { round_id: string; stage: string; table_number: string };
@@ -136,6 +137,21 @@ function Content({ data, mutate }: { data: MeResponse; mutate: () => void }) {
         <Card>
           <p>Le tournoi n&apos;a pas encore démarré. Reviens dès que l&apos;admin lance les poules.</p>
         </Card>
+      )}
+
+      {view.status === "not-drawn" && (
+        <div className="rounded-xl border-2 border-bad/50 bg-bad/5 p-5">
+          <p className="text-lg font-bold text-ink mb-1">
+            {view.notCheckedIn
+              ? "⚠️ Tu n'as pas été pointé à l'accueil"
+              : "⚠️ Tu ne fais pas partie du tirage"}
+          </p>
+          <p className="text-caramel">
+            {view.notCheckedIn
+              ? "Le tirage au sort ne prend que les joueurs pointés présents, et tu n'en fais pas partie. Va voir l'organisation à l'accueil avec ton billet."
+              : "Le tirage au sort a eu lieu sans toi. Va voir l'organisation à l'accueil."}
+          </p>
+        </div>
       )}
 
       {(view.status === "playing" || view.status === "waiting-table-results") && (

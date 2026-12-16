@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { betOf, betSettings, betsLocked, tournamentWinnerId } from "@/lib/bets";
-import { findPlayerById, listTeams } from "@/lib/players";
+import { findPlayerById, isMarkedPresent, listTeams, playersForDraw } from "@/lib/players";
 import { getPlayerView } from "@/lib/playerView";
 import { getPlayerSession } from "@/lib/session";
 import { loadTournamentData } from "@/lib/tournament";
@@ -32,7 +32,7 @@ export async function GET() {
     tableTargets,
     config,
   } = await loadTournamentData();
-  const view = getPlayerView(
+  const computedView = getPlayerView(
     playerId,
     players,
     rounds,
@@ -44,6 +44,16 @@ export async function GET() {
     qualifierTargets,
     tableTargets
   );
+
+  // Tournament drawn but this player has no seat: they weren't part of the
+  // draw — most likely not pointé présent at the welcome desk.
+  const view =
+    computedView.status === "not-started" && rounds.length > 0
+      ? {
+          status: "not-drawn" as const,
+          notCheckedIn: playersForDraw(players).hasPresenceColumn && !isMarkedPresent(player),
+        }
+      : computedView;
 
   const locked = betsLocked(rounds, seats);
   const pickId = betOf(player);
