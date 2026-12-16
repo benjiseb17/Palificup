@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
-import { betsLocked, tallyBets } from "@/lib/bets";
+import { betSettings, betsLocked, tallyBets } from "@/lib/bets";
 import { loadTournamentData } from "@/lib/tournament";
 
 /** Public "tableau des paris": how many players picked each potential winner. */
 export async function GET() {
-  const { players, rounds, seats } = await loadTournamentData();
+  const { players, rounds, seats, config } = await loadTournamentData();
   const tally = tallyBets(players, rounds, seats);
   return NextResponse.json(
     {
+      ...betSettings(config),
       locked: betsLocked(rounds, seats),
       totalPlayers: players.length,
       totalBets: tally.totalBets,

@@ -5,6 +5,8 @@ import useSWR from "swr";
 import SiteHeader from "@/components/SiteHeader";
 
 type ParisResponse = {
+  enabled: boolean;
+  prize: string;
   locked: boolean;
   totalPlayers: number;
   totalBets: number;
@@ -46,13 +48,18 @@ export default function ParisPage() {
         <h1 className="text-2xl font-extrabold text-ink mb-1">🔮 Qui va gagner ?</h1>
         {!data && <p className="text-caramel">Chargement…</p>}
 
-        {data && (
+        {data && !data.enabled && (
+          <p className="text-caramel">Les paris ne sont pas ouverts pour ce tournoi.</p>
+        )}
+
+        {data && data.enabled && (
           <>
             <p className="text-sm text-caramel mb-4">
               {data.totalBets} pari{data.totalBets > 1 ? "s" : ""} sur {data.totalPlayers} joueurs ·{" "}
               {data.locked
                 ? "paris fermés depuis la fin des Poules"
                 : "paris ouverts jusqu'à la fin des Poules"}
+              {data.prize && ` · à gagner : ${data.prize} 🎁`}
             </p>
 
             {data.winner && (

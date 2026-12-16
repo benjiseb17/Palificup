@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { betsLocked, setPlayerBet } from "@/lib/bets";
+import { betSettings, betsLocked, setPlayerBet } from "@/lib/bets";
 import { findPlayerById } from "@/lib/players";
 import { getPlayerSession } from "@/lib/session";
 import { invalidateTabs } from "@/lib/sheets";
@@ -22,7 +22,10 @@ export async function POST(req: NextRequest) {
 
   // Fresh read: the deadline and the player row must not come from a stale cache.
   invalidateTabs(["Players", "Rounds", "Seats"]);
-  const { players, rounds, seats } = await loadTournamentData();
+  const { players, rounds, seats, config } = await loadTournamentData();
+  if (!betSettings(config).enabled) {
+    return NextResponse.json({ error: "Les paris ne sont pas ouverts." }, { status: 409 });
+  }
   const me = players.find((p) => p.id === playerId) ?? (await findPlayerById(playerId));
   if (!me) {
     return NextResponse.json({ error: "not-authenticated" }, { status: 401 });

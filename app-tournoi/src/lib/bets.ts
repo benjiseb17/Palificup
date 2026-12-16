@@ -14,6 +14,13 @@ type WithBet = Player & { bet?: string };
 
 export const betOf = (p: Player) => ((p as WithBet).bet ?? "").trim();
 
+export function betSettings(config: { bets_enabled?: string; bet_prize?: string }) {
+  return {
+    enabled: config.bets_enabled !== "false",
+    prize: (config.bet_prize ?? "").trim(),
+  };
+}
+
 /**
  * Bets close at the end of the Poules: as soon as every poule table has its
  * result, or once Tableau A/B (or the final) exist. Before the launch they
@@ -41,6 +48,8 @@ export type BetTally = {
   winner: { id: string; name: string } | null;
   /** Players whose pick won — they leave with a lot. */
   winners: { id: string; name: string }[];
+  /** Every bet: who picked whom (admin only). */
+  votes: { voterId: string; voter: string; pickId: string; pick: string }[];
 };
 
 export function tallyBets(players: Player[], rounds: RoundRow[], seats: SeatRow[]): BetTally {
@@ -60,11 +69,17 @@ export function tallyBets(players: Player[], rounds: RoundRow[], seats: SeatRow[
     })
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "fr"));
 
+  const votes = players
+    .filter((p) => byId.has(betOf(p)))
+    .map((p) => ({ voterId: p.id, voter: p.name, pickId: betOf(p), pick: byId.get(betOf(p))!.name }))
+    .sort((a, b) => a.voter.localeCompare(b.voter, "fr", { numeric: true }));
+
   const winnerId = tournamentWinnerId(rounds, seats);
   const winnerPlayer = winnerId ? byId.get(winnerId) : undefined;
   return {
     totalBets,
     picks,
+    votes,
     winner: winnerPlayer ? { id: winnerPlayer.id, name: winnerPlayer.name } : null,
     winners: winnerId
       ? players

@@ -58,6 +58,18 @@ const QUALIFIER_FIELDS: { key: keyof QualifierTargets; configKey: string; label:
   { key: "demiB", configKey: "qualifiers_demi_b", label: "Demi B", bracket: "B" },
   { key: "finaleB", configKey: "qualifiers_finale_b", label: "Finale B", bracket: "B" },
 ];
+type BetsStatus = {
+  enabled: boolean;
+  prize: string;
+  locked: boolean;
+  totalBets: number;
+  top: { id: string; name: string; count: number }[];
+  votes: { voterId: string; voter: string; pickId: string; pick: string }[];
+  players: { id: string; name: string }[];
+  winner: string | null;
+  winners: string[];
+};
+
 type StatusResponse = {
   config: {
     tournament_code?: string;
@@ -68,13 +80,7 @@ type StatusResponse = {
   };
   playerCount: number;
   tournamentStarted: boolean;
-  bets: {
-    locked: boolean;
-    totalBets: number;
-    top: { name: string; count: number }[];
-    winner: string | null;
-    winners: string[];
-  };
+  bets: BetsStatus;
   demoMode: boolean;
   repechageEnabled: boolean;
   tableTargets: TableTargets;
@@ -411,33 +417,7 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
         )}
 
         <Section title="🔮 Paris sur le vainqueur">
-          <p className="text-caramel text-sm mb-3">
-            {data.bets.totalBets} pari{data.bets.totalBets > 1 ? "s" : ""} sur {data.playerCount} joueurs ·{" "}
-            {data.bets.locked ? "fermés (Poules terminées)" : "ouverts jusqu'à la fin des Poules"}
-          </p>
-          {data.bets.top.length > 0 && (
-            <ol className="mb-3 flex flex-col gap-1 text-sm">
-              {data.bets.top.map((p, i) => (
-                <li key={p.name}>
-                  {i + 1}. <span className="font-semibold">{p.name}</span>{" "}
-                  <span className="text-caramel">— {p.count} vote{p.count > 1 ? "s" : ""}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {data.bets.winner && (
-            <div className="rounded-lg border-2 border-gold bg-gold/15 px-4 py-3 text-sm">
-              <p className="font-bold text-ink">
-                🎁 Lots à remettre ({data.bets.winners.length}) — vainqueur : {data.bets.winner}
-              </p>
-              <p className="text-caramel">
-                {data.bets.winners.length > 0 ? data.bets.winners.join(", ") : "Personne n'avait parié sur lui."}
-              </p>
-            </div>
-          )}
-          <Link href="/paris" className="mt-2 inline-block text-sm font-semibold text-orange-label underline underline-offset-2">
-            Tableau des paris complet →
-          </Link>
+          <BetsAdmin bets={data.bets} playerCount={data.playerCount} onChanged={refresh} />
         </Section>
 
         {data.tournamentStarted && (
@@ -857,5 +837,234 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h2 className="font-extrabold mb-3 text-ink">{title}</h2>
       {children}
     </section>
+  );
+}
+
+/* ───────────────────────── Paris (admin) ───────────────────────── */
+
+async function postBets(body: unknown): Promise<string | null> {
+  try {
+    const res = await fetch("/api/admin/bets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) return null;
+    return (await res.json().catch(() => ({}))).error ?? "Erreur.";
+  } catch {
+    return "Impossible de contacter le serveur.";
+  }
+}
+
+function BetsAdmin({
+  bets,
+  playerCount,
+  onChanged,
+}: {
+  bets: BetsStatus;
+  playerCount: number;
+  onChanged: () => void;
+}) {
+  const [prize, setPrize] = useState(bets.prize);
+  const [view, setView] = useState<"par-joueur" | "par-parieur">("par-joueur");
+  const [query, setQuery] = useState("");
+  const [voterId, setVoterId] = useState("");
+  const [pickId, setPickId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  async function run(body: unknown, okMsg: string) {
+    setBusy(true);
+    setMsg(null);
+    const err = await postBets(body);
+    setBusy(false);
+    setMsg(err ?? okMsg);
+    if (!err) onChanged();
+  }
+
+  const q = query
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+  const match = (s: string) =>
+    !q || s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(q);
+  const votersByPick = new Map<string, string[]>();
+  bets.votes.forEach((v) => votersByPick.set(v.pickId, [...(votersByPick.get(v.pickId) ?? []), v.voter]));
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* 1. Réglages : à faire une fois le jour J */}
+      <div className="flex flex-col gap-3 rounded-lg border border-separator bg-cream-row p-4">
+        <label className="flex items-center gap-3 text-sm font-semibold">
+          <input
+            type="checkbox"
+            checked={bets.enabled}
+            disabled={busy}
+            onChange={(e) =>
+              run(
+                { enabled: e.target.checked },
+                e.target.checked ? "Paris activés pour les joueurs." : "Paris masqués pour les joueurs."
+              )
+            }
+            className="h-5 w-5 accent-accent"
+          />
+          Paris {bets.enabled ? "activés" : "désactivés"} pour les joueurs
+          <span className="font-normal text-caramel">
+            · {bets.locked ? "fermés (Poules terminées)" : "ouverts jusqu'à la fin des Poules"}
+          </span>
+        </label>
+        <div>
+          <p className="mb-1 text-xs font-bold uppercase tracking-widest text-orange-label">
+            Lot à gagner (affiché aux joueurs)
+          </p>
+          <div className="flex gap-2">
+            <input
+              value={prize}
+              onChange={(e) => setPrize(e.target.value)}
+              placeholder="ex. un jeu de Perudo offert par Asmodee"
+              className="flex-1 rounded-lg border border-separator bg-white px-3 py-2 text-sm"
+            />
+            {prize.trim() !== bets.prize && (
+              <button
+                onClick={() => run({ prize }, "Lot enregistré.")}
+                disabled={busy}
+                className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+              >
+                Enregistrer
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Lots à remettre */}
+      {bets.winner && (
+        <div className="rounded-lg border-2 border-gold bg-gold/15 px-4 py-3 text-sm">
+          <p className="font-bold text-ink">
+            🎁 Lots à remettre ({bets.winners.length}) — vainqueur : {bets.winner}
+          </p>
+          <p className="text-caramel">
+            {bets.winners.length > 0 ? bets.winners.join(", ") : "Personne n'avait parié sur lui."}
+          </p>
+        </div>
+      )}
+
+      {/* 3. Qui a voté pour qui */}
+      <div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-bold text-ink">
+            Qui a voté pour qui — {bets.totalBets} pari{bets.totalBets > 1 ? "s" : ""} sur {playerCount} joueurs
+          </p>
+          <div className="flex gap-1 text-xs font-bold">
+            {(["par-joueur", "par-parieur"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={`rounded-lg px-3 py-1.5 ${view === v ? "bg-accent text-white" : "bg-cream-card text-orange-label"}`}
+              >
+                {v === "par-joueur" ? "Par joueur choisi" : "Par parieur"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Rechercher un nom…"
+          className="mb-2 w-full rounded-lg border border-separator bg-white px-3 py-2 text-sm"
+        />
+        {bets.totalBets === 0 ? (
+          <p className="text-sm text-caramel">Aucun pari pour l&apos;instant.</p>
+        ) : view === "par-joueur" ? (
+          <ul className="flex max-h-96 flex-col gap-2 overflow-y-auto">
+            {bets.top
+              .filter((p) => match(p.name) || (votersByPick.get(p.id) ?? []).some(match))
+              .map((p) => (
+                <li key={p.id} className="rounded-lg border border-separator bg-white px-3 py-2 text-sm">
+                  <p>
+                    <span className="font-bold">{p.name}</span>{" "}
+                    <span className="text-accent font-bold">
+                      — {p.count} vote{p.count > 1 ? "s" : ""}
+                    </span>
+                  </p>
+                  <p className="text-caramel">{(votersByPick.get(p.id) ?? []).join(", ")}</p>
+                </li>
+              ))}
+          </ul>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs uppercase tracking-widest text-orange-label">
+                <th className="py-1">Parieur</th>
+                <th className="py-1">A parié sur</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bets.votes
+                .filter((v) => match(v.voter) || match(v.pick))
+                .map((v) => (
+                  <tr key={v.voterId} className="border-t border-separator">
+                    <td className="py-1.5 font-medium">{v.voter}</td>
+                    <td className="py-1.5">{v.pick}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* 4. Saisie pour un joueur sans téléphone */}
+      {!bets.winner && (
+        <div className="rounded-lg border border-separator bg-cream-row p-4">
+          <p className="mb-2 text-sm font-bold text-ink">Enregistrer un pari pour un joueur</p>
+          <p className="mb-2 text-xs text-caramel">
+            Pour un joueur sans téléphone ou pour corriger une erreur (possible même après les Poules, tant que
+            la finale n&apos;est pas jouée).
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={voterId}
+              onChange={(e) => {
+                setVoterId(e.target.value);
+                setPickId(bets.votes.find((v) => v.voterId === e.target.value)?.pickId ?? "");
+              }}
+              className="min-w-40 flex-1 rounded-lg border border-separator bg-white px-3 py-2 text-sm"
+            >
+              <option value="">— Parieur —</option>
+              {bets.players.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={pickId}
+              onChange={(e) => setPickId(e.target.value)}
+              className="min-w-40 flex-1 rounded-lg border border-separator bg-white px-3 py-2 text-sm"
+            >
+              <option value="">— Aucun pari —</option>
+              {bets.players.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={() => run({ playerId: voterId, pickId }, "Pari enregistré.")}
+              disabled={busy || !voterId}
+              className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+            >
+              Valider
+            </button>
+          </div>
+        </div>
+      )}
+
+      {msg && <p className="text-sm font-medium text-caramel">{msg}</p>}
+      <Link href="/paris" className="text-sm font-semibold text-orange-label underline underline-offset-2">
+        Tableau des paris public →
+      </Link>
+    </div>
   );
 }

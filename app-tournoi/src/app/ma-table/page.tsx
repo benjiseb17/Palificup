@@ -9,6 +9,8 @@ import SiteHeader from "@/components/SiteHeader";
 
 type Player = { id: string; name: string; team: string };
 type BetInfo = {
+  enabled: boolean;
+  prize: string;
   pick: { id: string; name: string } | null;
   locked: boolean;
   outcome: "won" | "lost" | null;
@@ -119,9 +121,9 @@ function Content({ data, mutate }: { data: MeResponse; mutate: () => void }) {
         </button>
       </div>
 
-      {tutoOpen && <Tutorial name={player.name} onClose={closeTuto} />}
+      {tutoOpen && <Tutorial name={player.name} betsEnabled={bet.enabled} onClose={closeTuto} />}
 
-      <BetSection bet={bet} meId={player.id} onChanged={() => mutate()} />
+      {bet.enabled && <BetSection bet={bet} meId={player.id} onChanged={() => mutate()} />}
 
       <TeamSection
         player={player}
@@ -628,6 +630,7 @@ function BetSection({
     }
   }
 
+  const prizeText = bet.prize || "un lot";
   const box = "mb-6 rounded-lg border-2 border-accent/40 bg-cream-alt px-4 py-3";
   const title = (
     <p className="text-xs font-bold uppercase tracking-widest text-orange-label mb-1">
@@ -641,7 +644,8 @@ function BetSection({
         {title}
         <p className="text-lg font-extrabold text-ink">🎁 Bien vu, tu as gagné un lot !</p>
         <p className="text-sm text-caramel">
-          {bet.pick?.name} a remporté la Palificup. Va récupérer ton lot auprès de l&apos;organisation.
+          {bet.pick?.name} a remporté la Palificup. Va récupérer {bet.prize ? `ton lot (${bet.prize})` : "ton lot"}{" "}
+          auprès de l&apos;organisation.
         </p>
       </div>
     );
@@ -664,7 +668,7 @@ function BetSection({
         </p>
         <p className="text-xs text-caramel mt-1">
           Paris fermés : les Poules sont terminées.{" "}
-          {bet.pick && "Si ton joueur gagne la Grande Finale, tu repars avec un lot 🎁"}
+          {bet.pick && `Si ton joueur gagne la Grande Finale, tu repars avec ${prizeText} 🎁`}
         </p>
         <Link href="/paris" className="mt-1 inline-block text-xs font-semibold text-orange-label underline underline-offset-2">
           Voir le tableau des paris →
@@ -687,7 +691,7 @@ function BetSection({
           </button>
         </div>
         <p className="text-xs text-caramel mt-1">
-          Modifiable jusqu&apos;à la fin des Poules. S&apos;il gagne la Grande Finale, tu repars avec un lot 🎁
+          Modifiable jusqu&apos;à la fin des Poules. S&apos;il gagne la Grande Finale, tu repars avec {prizeText} 🎁
         </p>
       </div>
     );
@@ -702,8 +706,8 @@ function BetSection({
     <div className={box}>
       {title}
       <p className="text-sm text-caramel mb-2">
-        Parie sur le vainqueur de la Palificup avant la fin des Poules. S&apos;il gagne, tu repars avec
-        un lot 🎁
+        Parie sur le vainqueur de la Palificup avant la fin des Poules. S&apos;il gagne, tu repars avec{" "}
+        {prizeText} 🎁
       </p>
       <input
         value={query}
@@ -808,10 +812,19 @@ const TUTO_STEPS: { emoji: string; title: string; text: string }[] = [
   },
 ];
 
-function Tutorial({ name, onClose }: { name: string; onClose: () => void }) {
+function Tutorial({
+  name,
+  betsEnabled,
+  onClose,
+}: {
+  name: string;
+  betsEnabled: boolean;
+  onClose: () => void;
+}) {
   const [step, setStep] = useState(0);
-  const current = TUTO_STEPS[step];
-  const last = step === TUTO_STEPS.length - 1;
+  const steps = betsEnabled ? TUTO_STEPS : TUTO_STEPS.filter((s) => s.emoji !== "🔮");
+  const current = steps[Math.min(step, steps.length - 1)];
+  const last = step >= steps.length - 1;
 
   return (
     <div
@@ -823,7 +836,7 @@ function Tutorial({ name, onClose }: { name: string; onClose: () => void }) {
       <div className="w-full max-w-sm rounded-2xl bg-cream-header p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-widest text-orange-label">
-            Tuto · {step + 1}/{TUTO_STEPS.length}
+            Tuto · {step + 1}/{steps.length}
           </span>
           <button onClick={onClose} className="text-xs font-semibold text-caramel underline">
             Passer
@@ -835,7 +848,7 @@ function Tutorial({ name, onClose }: { name: string; onClose: () => void }) {
         </h2>
         <p className="mb-6 text-sm leading-relaxed text-caramel">{current.text}</p>
         <div className="mb-4 flex justify-center gap-1.5">
-          {TUTO_STEPS.map((_, i) => (
+          {steps.map((_, i) => (
             <span
               key={i}
               className={`h-1.5 rounded-full ${i === step ? "w-5 bg-accent" : "w-1.5 bg-separator"}`}

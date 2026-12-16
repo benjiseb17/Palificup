@@ -24,6 +24,10 @@ export type ConfigMap = {
   qualifiers_quart_b: string;
   qualifiers_demi_b: string;
   qualifiers_finale_b: string;
+  /** "false" hides the winner bet everywhere; anything else = on. */
+  bets_enabled: string;
+  /** Free text describing the lot won by correct bets. */
+  bet_prize: string;
 };
 
 export const STAGE_SIZE_KEYS = [

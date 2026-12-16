@@ -7,7 +7,7 @@ import {
   rankedSeats,
   type TableState,
 } from "@/lib/bracket";
-import { betsLocked, tallyBets } from "@/lib/bets";
+import { betSettings, betsLocked, tallyBets } from "@/lib/bets";
 import { isAdmin } from "@/lib/session";
 import { loadTournamentData, qualifiersForRound } from "@/lib/tournament";
 
@@ -79,9 +79,14 @@ export async function GET() {
     bets: (() => {
       const t = tallyBets(players, rounds, seats);
       return {
+        ...betSettings(config),
+        votes: t.votes,
+        players: players
+          .map((p) => ({ id: p.id, name: p.name }))
+          .sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true })),
         locked: betsLocked(rounds, seats),
         totalBets: t.totalBets,
-        top: t.picks.slice(0, 5).map((p) => ({ name: p.name, count: p.count })),
+        top: t.picks.map((p) => ({ id: p.id, name: p.name, count: p.count })),
         winner: t.winner?.name ?? null,
         winners: t.winners.map((w) => w.name),
       };

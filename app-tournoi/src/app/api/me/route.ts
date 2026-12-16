@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { betOf, betsLocked, tournamentWinnerId } from "@/lib/bets";
+import { betOf, betSettings, betsLocked, tournamentWinnerId } from "@/lib/bets";
 import { findPlayerById, listTeams } from "@/lib/players";
 import { getPlayerView } from "@/lib/playerView";
 import { getPlayerSession } from "@/lib/session";
@@ -30,6 +30,7 @@ export async function GET() {
     bRepechageCount,
     qualifierTargets,
     tableTargets,
+    config,
   } = await loadTournamentData();
   const view = getPlayerView(
     playerId,
@@ -52,11 +53,12 @@ export async function GET() {
   return NextResponse.json({
     player,
     bet: {
+      ...betSettings(config),
       pick: pick ? { id: pick.id, name: pick.name } : null,
       locked,
       outcome: !winnerId || !pick ? null : pick.id === winnerId ? "won" : "lost",
       // The full list is only needed while a pick can still be made.
-      candidates: locked
+      candidates: locked || !betSettings(config).enabled
         ? []
         : players
             .map((p) => ({ id: p.id, name: p.name, team: p.team }))
