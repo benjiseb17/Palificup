@@ -24,6 +24,26 @@ export async function setPlayerTeam(row: { _row: number }, team: string) {
   await updateRowCells(TAB, HEADERS, row._row, { team });
 }
 
+/** Values counted as "pointé présent" in the Players tab's `present` column
+ * (a Sheets checkbox gives TRUE; typed marks like x / oui / 1 work too). */
+const PRESENT_VALUES = new Set(["true", "vrai", "x", "oui", "o", "1", "yes", "✓", "✔", "present", "présent"]);
+
+export const isMarkedPresent = (p: Player) =>
+  PRESENT_VALUES.has(String((p as Player & { present?: string }).present ?? "").trim().toLowerCase());
+
+/**
+ * Who takes part in the draw. Without a `present` column in the Players tab,
+ * everyone (as before). With one — filled in at the welcome desk — only the
+ * players marked present.
+ */
+export function playersForDraw(players: Player[]) {
+  const hasPresenceColumn = players.some((p) => "present" in p);
+  return {
+    hasPresenceColumn,
+    players: hasPresenceColumn ? players.filter(isMarkedPresent) : players,
+  };
+}
+
 export function normalizeName(s: string) {
   return s
     .trim()

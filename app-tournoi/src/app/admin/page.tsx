@@ -79,6 +79,8 @@ type StatusResponse = {
     b_repechage_count?: string;
   };
   playerCount: number;
+  drawCount: number;
+  hasPresenceColumn: boolean;
   tournamentStarted: boolean;
   bets: BetsStatus;
   demoMode: boolean;
@@ -290,12 +292,19 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
         {!data.tournamentStarted ? (
           <Section title="Lancer le tournoi">
             <p className="text-ink font-semibold">
-              {data.playerCount} joueurs inscrits
-              {data.playerCount >= 4 && (
+              {data.hasPresenceColumn
+                ? `${data.drawCount} présents pointés sur ${data.playerCount} inscrits`
+                : `${data.playerCount} joueurs inscrits`}
+              {data.drawCount >= 4 && (
                 <span className="text-caramel font-normal">
-                  {" "}· {poulePreview(data.playerCount, data.tableTargets.poules)}
+                  {" "}· {poulePreview(data.drawCount, data.tableTargets.poules)}
                 </span>
               )}
+            </p>
+            <p className="text-caramel text-sm mt-1">
+              {data.hasPresenceColumn
+                ? "Seuls les joueurs cochés dans la colonne « present » de l'onglet Players seront tirés au sort."
+                : "Pas de colonne « present » dans l'onglet Players : tous les inscrits seront tirés au sort."}
             </p>
             <p className="text-caramel text-sm mt-1 mb-4">
               Vérifie le format dans « Configuration avancée » (joueurs par table, qualifiés,
@@ -303,8 +312,18 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
             </p>
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => call("/api/admin/start")}
-                disabled={busy !== null || data.playerCount < 4}
+                onClick={() => {
+                  const absents = data.playerCount - data.drawCount;
+                  if (
+                    !data.hasPresenceColumn ||
+                    absents === 0 ||
+                    confirm(
+                      `Lancer le tirage avec ${data.drawCount} présents ? ${absents} inscrit(s) non pointé(s) seront exclus.`
+                    )
+                  )
+                    call("/api/admin/start");
+                }}
+                disabled={busy !== null || data.drawCount < 4}
                 className="rounded-lg bg-accent hover:bg-[#c94400] disabled:opacity-50 px-5 py-3 font-bold text-white"
               >
                 🎲 Lancer le tournoi

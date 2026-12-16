@@ -19,6 +19,8 @@ type ProjTable = {
 };
 type StatusResponse = {
   playerCount: number;
+  drawCount: number;
+  hasPresenceColumn: boolean;
   tournamentStarted: boolean;
   tableTargets: { poules: number };
 };
@@ -136,21 +138,23 @@ function StartTournament({
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 py-20 text-center">
       <p className="text-lg font-semibold text-ink">
-        {status.playerCount} joueurs inscrits
-        {status.playerCount >= 4 && (
+        {status.hasPresenceColumn
+          ? `${status.drawCount} joueurs présents`
+          : `${status.playerCount} joueurs inscrits`}
+        {status.drawCount >= 4 && (
           <span className="mt-1 block text-sm font-normal text-caramel">
-            {poulePreview(status.playerCount, status.tableTargets.poules)}
+            {poulePreview(status.drawCount, status.tableTargets.poules)}
           </span>
         )}
       </p>
       <button
         onClick={start}
-        disabled={busy || status.playerCount < 4}
+        disabled={busy || status.drawCount < 4}
         className="rounded-lg bg-accent hover:bg-[#c94400] disabled:opacity-50 px-6 py-4 text-lg font-bold text-white"
       >
         {busy ? "…" : "🎲 Lancer le tournoi"}
       </button>
-      {status.playerCount < 4 && (
+      {status.drawCount < 4 && (
         <p className="text-bad text-sm font-medium">
           Il faut au moins 4 joueurs pour lancer le tournoi.
         </p>

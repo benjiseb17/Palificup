@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { planPoules } from "@/lib/bracket";
 import { setConfig } from "@/lib/config";
-import { getPlayers } from "@/lib/players";
+import { getPlayers, playersForDraw } from "@/lib/players";
 import { createRounds, createSeats, getRounds } from "@/lib/rounds";
 import { isAdmin } from "@/lib/session";
 import { loadTournamentData } from "@/lib/tournament";
@@ -19,10 +19,15 @@ export async function POST() {
     );
   }
 
-  const players = await getPlayers();
+  const draw = playersForDraw(await getPlayers());
+  const players = draw.players;
   if (players.length < 4) {
     return NextResponse.json(
-      { error: "Il faut au moins 4 joueurs dans l'onglet Players." },
+      {
+        error: draw.hasPresenceColumn
+          ? `Seulement ${players.length} joueur(s) pointé(s) présent(s) dans la colonne « present » de l'onglet Players : il en faut au moins 4.`
+          : "Il faut au moins 4 joueurs dans l'onglet Players.",
+      },
       { status: 400 }
     );
   }

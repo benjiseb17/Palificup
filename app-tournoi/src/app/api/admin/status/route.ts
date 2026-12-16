@@ -8,6 +8,7 @@ import {
   type TableState,
 } from "@/lib/bracket";
 import { betSettings, betsLocked, tallyBets } from "@/lib/bets";
+import { playersForDraw } from "@/lib/players";
 import { isAdmin } from "@/lib/session";
 import { loadTournamentData, qualifiersForRound } from "@/lib/tournament";
 
@@ -75,6 +76,10 @@ export async function GET() {
   return NextResponse.json({
     config,
     playerCount: players.length,
+    // Players the draw will actually seat (only those pointés présents once
+    // the Players tab has a `present` column).
+    drawCount: playersForDraw(players).players.length,
+    hasPresenceColumn: playersForDraw(players).hasPresenceColumn,
     tournamentStarted: rounds.length > 0,
     bets: (() => {
       const t = tallyBets(players, rounds, seats);
