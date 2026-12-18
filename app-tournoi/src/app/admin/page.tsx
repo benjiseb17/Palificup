@@ -444,7 +444,7 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
           </Section>
         )}
 
-        <Section title="📋 Inscrits HelloAsso">
+        <Section title="📋 Participants Palificup">
           <ParticipantsSync tournamentStarted={data.tournamentStarted} onDone={refresh} />
         </Section>
 
@@ -1302,7 +1302,7 @@ function ParticipantsSync({
             onClick={() => {
               if (
                 confirm(
-                  `Remplacer les joueurs de l'appli par les ${report.players.length} inscrits HelloAsso ?` +
+                  `Remplacer les joueurs de l'appli par les ${report.players.length} joueurs de « Participants Palificup » ?` +
                     (report.removed.length ? ` ${report.removed.length} joueur(s) actuel(s) seront retirés.` : "")
                 )
               )
