@@ -1316,7 +1316,7 @@ function ParticipantsSync({
             items={report.teamChanged.map((t) => `${t.name} : « ${t.before} » → « ${t.after} »`)}
           />
           <ReportList title="Ignorés" items={report.skipped.map((x) => `${x.name} (${x.reason})`)} />
-          <ReportList title="En double dans HelloAsso (billet au nom d'un autre)" items={report.duplicates} />
+          <ReportList title="Plusieurs billets au même nom (gardés et numérotés, à renommer dans le Sheet)" items={report.duplicates} />
         </div>
       )}
     </div>

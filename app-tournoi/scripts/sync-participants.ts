@@ -17,7 +17,7 @@ async function main() {
   console.log(`\nRetirés de l'appli (${report.removed.length}) :\n${list(report.removed)}`);
   console.log(`\nÉquipe remplacée par celle de HelloAsso (${report.teamChanged.length}) :\n${list(report.teamChanged.map((t) => `${t.name} : « ${t.before} » → « ${t.after} »`))}`);
   console.log(`\nIgnorés (${report.skipped.length}) :\n${list(report.skipped.map((s) => `${s.name} (${s.reason})`))}`);
-  if (report.duplicates.length) console.log(`\nEn double dans HelloAsso :\n${list(report.duplicates)}`);
+  if (report.duplicates.length) console.log(`\nPlusieurs billets au même nom (gardés et numérotés) :\n${list(report.duplicates)}`);
   console.log(`\n${report.applied ? "✅ Onglet Players remplacé" : "Aperçu seulement (ajoute --apply pour écrire)"}`);
 }
 

@@ -98,14 +98,15 @@ export function planParticipantsSync(source: Partial<SourceRow>[], raw: string[]
 
   const oldByKey = new Map(oldRows.map((r) => [normalizeName(r[iName]), r]));
   const teamSpelling = new Map<string, string>();
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const entries: { name: string; team: string; old?: string[] }[] = [];
 
   for (const p of source) {
     const first = tidy(p.Prénom ?? "");
     const last = tidy(p.Nom ?? "");
-    const name = `${first} ${last}`.trim();
-    if (!name) continue;
+    const baseName = `${first} ${last}`.trim();
+    if (!baseName) continue;
+    let name = baseName;
     const status = (p.Statut ?? "").trim().toLowerCase();
     if (status && !status.startsWith("valid")) {
       report.skipped.push({ name, reason: `statut « ${p.Statut} »` });
@@ -117,12 +118,18 @@ export function planParticipantsSync(source: Partial<SourceRow>[], raw: string[]
       continue;
     }
     report.sourceCount++;
-    const key = normalizeName(name);
-    if (seen.has(key)) {
+    // Several tickets under the same name: one buyer paying for friends who
+    // will really come. Each ticket is a player, so keep them all, numbered
+    // "Hugo Lafaurie (2)", "(3)"… — rename them in the Sheet once you know
+    // who they are.
+    const baseKey = normalizeName(baseName);
+    const n = (seen.get(baseKey) ?? 0) + 1;
+    seen.set(baseKey, n);
+    if (n > 1) {
+      name = `${baseName} (${n})`;
       report.duplicates.push(name);
-      continue;
     }
-    seen.add(key);
+    const key = normalizeName(name);
 
     const teamRaw = (p.Équipe ?? "").trim().replace(/\s+/g, " ");
     // Some people type their e-mail in the team field: never copy it (teams are public).
