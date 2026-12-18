@@ -28,6 +28,10 @@ export type ConfigMap = {
   bets_enabled: string;
   /** Free text describing the lot won by correct bets. */
   bet_prize: string;
+  /** Google Sheet behind the palificup.fr classement (id or full link). */
+  site_sheet_id: string;
+  /** Which tournament column pair (T1…T5) of the site's history this event fills. */
+  site_tournament_slot: string;
 };
 
 export const STAGE_SIZE_KEYS = [

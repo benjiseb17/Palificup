@@ -505,3 +505,37 @@ export async function rewriteTab(
   }
   invalidate(tab);
 }
+
+/** Tab titles of another spreadsheet, with their gid (sheetId). */
+export async function externalTabs(spreadsheetId: string): Promise<{ gid: number; title: string }[]> {
+  const res = await getSheetsApi().spreadsheets.get({
+    spreadsheetId,
+    fields: "sheets.properties.sheetId,sheets.properties.title",
+  });
+  return (res.data.sheets ?? []).map((s) => ({
+    gid: s.properties?.sheetId ?? -1,
+    title: s.properties?.title ?? "",
+  }));
+}
+
+/** Raw rows (header first) of a tab in another spreadsheet, uncached. */
+export async function readExternalRaw(spreadsheetId: string, tab: string): Promise<string[][]> {
+  const res = await getSheetsApi().spreadsheets.values.get({
+    spreadsheetId,
+    range: `'${tab}'!A:Z`,
+    valueRenderOption: "FORMATTED_VALUE",
+  });
+  return (res.data.values as string[][]) ?? [];
+}
+
+/** Writes several ranges of another spreadsheet in one call (values typed as in the UI). */
+export async function writeExternalRanges(
+  spreadsheetId: string,
+  data: { range: string; values: (string | number)[][] }[]
+) {
+  if (data.length === 0) return;
+  await getSheetsApi().spreadsheets.values.batchUpdate({
+    spreadsheetId,
+    requestBody: { valueInputOption: "USER_ENTERED", data },
+  });
+}

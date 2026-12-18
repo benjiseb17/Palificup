@@ -441,6 +441,10 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
           <ParticipantsSync tournamentStarted={data.tournamentStarted} onDone={refresh} />
         </Section>
 
+        <Section title="🌐 Envoyer les résultats au site">
+          <SiteExport />
+        </Section>
+
         <Section title="🔮 Paris sur le vainqueur">
           <BetsAdmin bets={data.bets} playerCount={data.playerCount} onChanged={refresh} />
         </Section>
@@ -1332,5 +1336,147 @@ function ReportList({ title, items }: { title: string; items: string[] }) {
       </summary>
       <p className="mt-1 text-caramel">{items.join(", ")}</p>
     </details>
+  );
+}
+
+type ExportLine = { name: string; result: string; points: number; row: number | null };
+type SiteExportReport = {
+  tab: string;
+  slot: number;
+  ready: boolean;
+  stillPlaying: number;
+  updated: ExportLine[];
+  added: ExportLine[];
+  overwritten: { name: string; before: string; after: string }[];
+  lookAlikes: { name: string; existing: string }[];
+  unnamed: string[];
+  applied: boolean;
+};
+
+/** Writes the evening's results into the Google Sheet behind palificup.fr/classement. */
+function SiteExport() {
+  const { data: settings } = useSWR<{ sheetId: string; slot: number }>("/api/admin/site-export", fetcher);
+  const [sheet, setSheet] = useState<string | null>(null);
+  const [slot, setSlot] = useState<string | null>(null);
+  const [report, setReport] = useState<SiteExportReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const sheetValue = sheet ?? settings?.sheetId ?? "";
+  const slotValue = slot ?? String(settings?.slot ?? 5);
+
+  async function run(apply: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/site-export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apply, sheet: sheetValue, slot: slotValue }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error ?? "Erreur.");
+        return;
+      }
+      setReport(json);
+    } catch {
+      setError("Impossible de contacter le serveur.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const fmt = (l: ExportLine) => `${l.name} : ${l.result} · ${l.points} pts`;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-caramel text-sm">
+        Une fois la Grande Finale saisie, écrit le résultat et les points de chaque joueur dans le Google Sheet du
+        classement du site (onglet historique, colonnes du tournoi choisi). Les joueurs déjà connus sont mis à jour
+        sur leur ligne, les nouveaux sont ajoutés en bas. Le Sheet doit être partagé en « Éditeur » avec le compte de
+        service de l&apos;appli.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-[16rem] flex-1 flex-col text-sm text-caramel">
+          Lien du Google Sheet du classement
+          <input
+            value={sheetValue}
+            onChange={(e) => setSheet(e.target.value)}
+            placeholder="https://docs.google.com/spreadsheets/d/…/edit"
+            className="mt-1 rounded-lg border border-separator bg-white px-3 py-2 text-ink"
+          />
+        </label>
+        <label className="flex flex-col text-sm text-caramel">
+          Tournoi
+          <select
+            value={slotValue}
+            onChange={(e) => setSlot(e.target.value)}
+            className="mt-1 rounded-lg border border-separator bg-white px-3 py-2 text-ink"
+          >
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                T{n}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button
+          onClick={() => run(false)}
+          disabled={busy || !sheetValue}
+          className="rounded-lg border border-accent px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:opacity-50"
+        >
+          {busy ? "…" : "1. Aperçu de l'export"}
+        </button>
+        {report && !report.applied && report.ready && (
+          <button
+            onClick={() => {
+              if (
+                confirm(
+                  `Écrire les résultats de ${report.updated.length + report.added.length} joueurs dans la colonne T${report.slot} du Sheet du site ?` +
+                    (report.overwritten.length ? ` ${report.overwritten.length} résultat(s) déjà présents seront remplacés.` : "")
+                )
+              )
+                run(true);
+            }}
+            disabled={busy}
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white hover:bg-[#c94400] disabled:opacity-50"
+          >
+            2. Envoyer au site
+          </button>
+        )}
+      </div>
+      {error && <p className="text-sm font-medium text-bad">{error}</p>}
+      {report && (
+        <div className="rounded-lg border border-separator bg-cream-row p-4 text-sm">
+          <p className="mb-2 font-bold text-ink">
+            {report.applied
+              ? `✅ Envoyé : ${report.updated.length} joueurs mis à jour, ${report.added.length} ajoutés (onglet « ${report.tab} », T${report.slot}).`
+              : `Aperçu (rien n'est encore écrit) — onglet « ${report.tab} », colonnes T${report.slot}.`}
+          </p>
+          {!report.ready && (
+            <p className="mb-2 font-medium text-bad">
+              Tournoi pas terminé{report.stillPlaying ? ` (${report.stillPlaying} joueurs encore en jeu)` : ""} : l&apos;envoi
+              sera possible une fois la Grande Finale saisie.
+            </p>
+          )}
+          <ReportList
+            title="⚠️ Noms proches d'un joueur déjà au classement (même personne ? corrige le nom dans l'onglet Players)"
+            items={report.lookAlikes.map((x) => `${x.name} ↔ ${x.existing}`)}
+          />
+          <ReportList
+            title="⚠️ Billets encore numérotés, non envoyés (renomme-les dans l'onglet Players)"
+            items={report.unnamed}
+          />
+          <ReportList
+            title="Déjà une valeur pour ce tournoi (sera remplacée)"
+            items={report.overwritten.map((x) => `${x.name} : « ${x.before} » → « ${x.after} »`)}
+          />
+          <ReportList title="Joueurs déjà au classement (mis à jour)" items={report.updated.map(fmt)} />
+          <ReportList title="Nouveaux joueurs (ajoutés en bas)" items={report.added.map(fmt)} />
+        </div>
+      )}
+    </div>
   );
 }
