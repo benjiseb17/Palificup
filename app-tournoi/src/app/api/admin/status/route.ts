@@ -57,6 +57,8 @@ export async function GET() {
         )
       : null;
 
+  // Tables whose result already fed a later round (a correction won't propagate).
+  const feedsNextRound = new Set(seats.map((s) => s.from_round_id).filter(Boolean));
   const summarize = (list: TableState[]) =>
     list
       .map((t) => ({
@@ -66,6 +68,7 @@ export async function GET() {
         gen: parseRoundId(t.round.round_id).gen,
         seatCount: t.seats.length,
         complete: isTableComplete(t),
+        hasDownstream: feedsNextRound.has(t.round.round_id),
         seats: rankedSeats(t).map((s) => ({
           player_id: s.player_id,
           name: nameById.get(s.player_id) ?? "?",

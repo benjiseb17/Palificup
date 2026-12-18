@@ -30,11 +30,17 @@ export async function GET() {
     qualifierTargets,
     plan
   );
-  const team = computeTeamClassement(individual);
+  // Only players whose result is final are shown: those knocked out for good,
+  // and everyone once the tournament is over. Players still in play (whose
+  // points can still change) appear when they're eliminated. Ranks are kept
+  // from the full computation, so an eliminated player's rank already
+  // accounts for everyone still ahead of them.
+  const settled = individual.filter((e) => !e.provisional);
+  const team = computeTeamClassement(settled);
 
   return NextResponse.json(
     {
-      individual: individual.map((e) => ({
+      individual: settled.map((e) => ({
         rank: e.rank,
         name: e.player.name,
         team: e.player.team,

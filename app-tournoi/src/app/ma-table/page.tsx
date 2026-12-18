@@ -284,7 +284,7 @@ function TeamSection({
 }
 
 /**
- * Read-only: only the admin enters table results now (from /admin/tables).
+ * Read-only: only the admin enters table results now (from the /admin dashboard).
  * Players just watch their table and, once the result is in, their rank.
  */
 function TableView({

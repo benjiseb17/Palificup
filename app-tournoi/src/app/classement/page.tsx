@@ -70,10 +70,10 @@ export default function ClassementPage() {
 
         {!data && <p className="text-caramel">Chargement…</p>}
 
-        {data && tab === "individuel" && data.individual.some((e) => e.provisional) && (
+        {data && tab === "individuel" && data.individual.length > 0 && (
           <p className="mb-3 text-xs text-caramel">
-            Les joueurs « en jeu » affichent leurs points déjà assurés : ils ne peuvent que monter
-            en gagnant leur table.
+            Seuls les joueurs éliminés apparaissent, avec leurs points définitifs. Ceux encore en jeu
+            arriveront au fur et à mesure de leur élimination.
           </p>
         )}
 
@@ -105,7 +105,7 @@ export default function ClassementPage() {
               </li>
             ))}
             {data.individual.length === 0 && (
-              <p className="text-caramel">Le classement apparaîtra une fois le tournoi lancé.</p>
+              <p className="text-caramel">Le classement se remplira au fur et à mesure des éliminations.</p>
             )}
           </ol>
         )}

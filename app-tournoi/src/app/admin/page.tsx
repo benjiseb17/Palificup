@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import useSWR from "swr";
 import SiteHeader from "@/components/SiteHeader";
+import TableResultCard from "@/components/TableResultCard";
 import { MAX_TABLE_SIZE, MIN_TABLE_SIZE, planTableSizes, poulePreview } from "@/lib/bracket";
 
 const TABLE_SIZE_OPTIONS = Array.from(
@@ -20,6 +21,7 @@ type TableSummary = {
   gen: number;
   seatCount: number;
   complete: boolean;
+  hasDownstream: boolean;
   seats: TableSeat[];
 };
 type BracketSummary = { status: string; tables: TableSummary[] };
@@ -280,9 +282,6 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
             <Link href="/admin/projection" className="text-sm font-semibold text-orange-label underline underline-offset-2">
               📽️ Projection
             </Link>
-            <Link href="/admin/tables" className="text-sm font-semibold text-orange-label underline underline-offset-2">
-              🛠️ Toutes les tables
-            </Link>
             <Link href="/classement" className="text-sm font-semibold text-orange-label underline underline-offset-2">
               🏆 Classement
             </Link>
@@ -352,12 +351,12 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
           </Section>
         ) : (
           <Section title="Phase de Poules">
-            <TableList tables={data.poules.tables} />
+            <TableList tables={data.poules.tables} onSaved={refresh} />
             {data.bracketA.status === "waiting-poules" || data.bracketA.status === "not-generated" ? (
               <LateJoin lateJoin={data.lateJoin} onDone={refresh} />
             ) : null}
             <p className="text-caramel text-xs mt-2">
-              Rien ne se lance automatiquement : une fois toutes les poules terminées, clique
+              Clique sur une table pour saisir son résultat. Une fois toutes les poules terminées, clique
               ci-dessous pour générer le Tableau A (et B).
             </p>
             {data.poules.done && data.bracketA.status === "not-generated" && (
@@ -374,7 +373,7 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
 
         {data.bracketA.status !== "waiting-poules" && data.bracketA.status !== "not-generated" && (
           <Section title="Tableau A">
-            <TableList tables={data.bracketA.tables} />
+            <TableList tables={data.bracketA.tables} onSaved={refresh} />
             <BracketAction
               status={data.bracketA.status}
               onAdvance={() => call("/api/admin/advance", { bracket: "A" })}
@@ -387,7 +386,7 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
           data.bracketB.status !== "waiting-poules" &&
           data.bracketB.status !== "not-generated" && (
             <Section title="Tableau B (repêchage)">
-              <TableList tables={data.bracketB.tables} />
+              <TableList tables={data.bracketB.tables} onSaved={refresh} />
               <BracketAction
                 status={data.bracketB.status}
                 onAdvance={() => call("/api/admin/advance", { bracket: "B" })}
@@ -780,7 +779,7 @@ function previewBracket(
 }
 
 
-function TableList({ tables }: { tables: TableSummary[] }) {
+function TableList({ tables, onSaved }: { tables: TableSummary[]; onSaved: () => void }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   if (tables.length === 0) return <p className="text-caramel text-sm">Aucune table.</p>;
@@ -796,6 +795,15 @@ function TableList({ tables }: { tables: TableSummary[] }) {
   // One table open at a time: clicking another table switches to it.
   function toggle(round_id: string) {
     setExpanded((prev) => (prev.has(round_id) ? new Set() : new Set([round_id])));
+  }
+
+  /** After a result is saved, open the next table still waiting in the same stage. */
+  function savedThenNext(saved: TableSummary) {
+    const sameStage = tables.filter((t) => t.stage === saved.stage);
+    const idx = sameStage.findIndex((t) => t.round_id === saved.round_id);
+    const next = [...sameStage.slice(idx + 1), ...sameStage.slice(0, idx)].find((t) => !t.complete);
+    setExpanded(next ? new Set([next.round_id]) : new Set());
+    onSaved();
   }
 
   return (
@@ -833,23 +841,8 @@ function TableList({ tables }: { tables: TableSummary[] }) {
             {g.tables
               .filter((t) => expanded.has(t.round_id))
               .map((t) => (
-                <div
-                  key={t.round_id}
-                  className="mt-2 rounded-lg bg-cream-row border border-separator p-3"
-                >
-                  <p className="text-xs font-bold uppercase tracking-widest text-orange-label mb-2">
-                    {g.stage} · {tableLabel(t)} · {t.seats.length} joueurs
-                  </p>
-                  <ul className="flex flex-col gap-1">
-                    {t.seats.map((s) => (
-                      <li key={s.player_id} className="flex items-center justify-between text-sm">
-                        <span>{s.name}</span>
-                        <span className="text-caramel font-semibold">
-                          {s.finish_rank ? `#${s.finish_rank}` : "—"}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                <div key={t.round_id} className="mt-2">
+                  <TableResultCard table={t} onSaved={() => savedThenNext(t)} />
                 </div>
               ))}
           </div>
