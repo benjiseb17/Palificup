@@ -299,7 +299,9 @@ export async function appendRows(
     spreadsheetId: getSheetId(),
     range: `${tab}!A:Z`,
     valueInputOption: "RAW",
-    insertDataOption: "INSERT_ROWS",
+    // Write into the existing (already styled) empty rows: inserting new rows
+    // would copy the header row's style (white bold text) onto the data.
+    insertDataOption: "OVERWRITE",
     requestBody: { values },
   });
   invalidate(tab);
