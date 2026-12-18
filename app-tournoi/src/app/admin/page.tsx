@@ -282,6 +282,9 @@ function Dashboard({ data, refresh }: { data: StatusResponse; refresh: () => voi
             <Link href="/admin/projection" className="text-sm font-semibold text-orange-label underline underline-offset-2">
               📽️ Projection
             </Link>
+            <Link href="/admin/tuto" className="text-sm font-semibold text-orange-label underline underline-offset-2">
+              📖 Tuto
+            </Link>
             <Link href="/classement" className="text-sm font-semibold text-orange-label underline underline-offset-2">
               🏆 Classement
             </Link>
