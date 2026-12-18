@@ -4,7 +4,7 @@ import { getRounds } from "@/lib/rounds";
 import { isAdmin } from "@/lib/session";
 
 /**
- * Body { apply?: boolean, removeMissing?: boolean }. Without apply it's a
+ * Body { apply?: boolean }. Without apply it's a
  * dry run: the report says what would change, nothing is written.
  */
 export async function POST(req: NextRequest) {
@@ -15,7 +15,6 @@ export async function POST(req: NextRequest) {
   try {
     const report = await syncParticipants({
       apply: body?.apply === true,
-      removeMissing: body?.removeMissing === true,
       tournamentStarted: (await getRounds()).length > 0,
     });
     return NextResponse.json(report);

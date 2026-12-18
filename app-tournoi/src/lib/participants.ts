@@ -34,28 +34,40 @@ const NO_TEAM = new Set(["", "aucune", "aucun", "non", "-", "/", "pas d'equipe",
 
 export type SyncReport = {
   sourceCount: number;
-  toAdd: { name: string; team: string }[];
-  teamFilled: { name: string; team: string }[];
-  teamDiffers: { name: string; inApp: string; inHelloAsso: string }[];
-  missing: { id: string; name: string }[];
-  removed: { id: string; name: string }[];
+  /** The new Players list, in the participants sheet's order (id 1, 2, 3…). */
+  players: { id: string; name: string; team: string }[];
+  added: string[];
+  removed: string[];
+  teamChanged: { name: string; before: string; after: string }[];
   skipped: { name: string; reason: string }[];
   duplicates: string[];
   applied: boolean;
-  totalAfter: number;
 };
 
+/**
+ * Replaces the whole Players tab with the HelloAsso participants, in the
+ * participants sheet's order, ids renumbered from 1. Teams come from
+ * HelloAsso (a player's in-app team is kept only if HelloAsso has none).
+ * Already-known players keep their pointage (`present`) and seed, and bets are
+ * re-pointed to the renumbered ids. Refused once the draw is done, since
+ * tables reference player ids.
+ */
 export async function syncParticipants(opts: {
   apply: boolean;
-  removeMissing: boolean;
   tournamentStarted: boolean;
 }): Promise<SyncReport> {
   const source = await readExternalFresh<SourceRow>(PARTICIPANTS_SHEET_ID, PARTICIPANTS_TAB);
   const raw = await readTabRaw("Players");
-  const { report, header, finalRows } = planParticipantsSync(source, raw, opts);
-  const changed =
-    report.toAdd.length > 0 || report.teamFilled.length > 0 || report.removed.length > 0;
-  if (opts.apply && changed) {
+  const { report, header, finalRows } = planParticipantsSync(source, raw);
+  if (opts.apply) {
+    if (opts.tournamentStarted) {
+      throw new Error(
+        "Le tirage a déjà eu lieu : réinitialise d'abord le tournoi (section « Nouveau tournoi »), puis relance l'import."
+      );
+    }
+    if (finalRows.length === 0) {
+      throw new Error("Aucun inscrit trouvé dans le Sheet HelloAsso : rien n'a été remplacé.");
+    }
     await rewriteTab("Players", header, finalRows, header.includes("present") ? "present" : undefined);
     report.applied = true;
   }
@@ -63,40 +75,31 @@ export async function syncParticipants(opts: {
 }
 
 /** Pure part of the import: what the Players tab becomes, and the report. */
-export function planParticipantsSync(
-  source: Partial<SourceRow>[],
-  raw: string[][],
-  opts: { removeMissing: boolean; tournamentStarted: boolean }
-) {
+export function planParticipantsSync(source: Partial<SourceRow>[], raw: string[][]) {
   const header = raw[0]?.length ? [...raw[0]] : ["id", "name", "team", "seed"];
+  for (const h of ["id", "name", "team", "seed"]) if (!header.includes(h)) header.push(h);
   const col = (h: string) => header.indexOf(h);
   const [iId, iName, iTeam] = [col("id"), col("name"), col("team")];
-  const rows = raw
+  const oldRows = raw
     .slice(1)
     .map((r) => header.map((_, i) => r[i] ?? ""))
-    .filter((r) => r.some((c) => c.trim() !== "" && c !== "FALSE"));
+    .filter((r) => r[iName].trim() !== "");
 
   const report: SyncReport = {
     sourceCount: 0,
-    toAdd: [],
-    teamFilled: [],
-    teamDiffers: [],
-    missing: [],
+    players: [],
+    added: [],
     removed: [],
+    teamChanged: [],
     skipped: [],
     duplicates: [],
     applied: false,
-    totalAfter: rows.length,
   };
 
-  const byKey = new Map(rows.map((r) => [normalizeName(r[iName]), r]));
+  const oldByKey = new Map(oldRows.map((r) => [normalizeName(r[iName]), r]));
   const teamSpelling = new Map<string, string>();
-  rows.forEach((r) => {
-    const t = (r[iTeam] ?? "").trim();
-    if (t && !teamSpelling.has(normalizeName(t))) teamSpelling.set(normalizeName(t), t);
-  });
   const seen = new Set<string>();
-  const matched = new Set<string[]>();
+  const entries: { name: string; team: string; old?: string[] }[] = [];
 
   for (const p of source) {
     const first = tidy(p.Prénom ?? "");
@@ -124,51 +127,47 @@ export function planParticipantsSync(
     const teamRaw = (p.Équipe ?? "").trim().replace(/\s+/g, " ");
     // Some people type their e-mail in the team field: never copy it (teams are public).
     const looksLikeContact = /@|^\+?\d[\d .]{7,}$/.test(teamRaw);
+    if (looksLikeContact) {
+      report.skipped.push({ name, reason: "équipe ignorée (e-mail ou téléphone saisi à la place)" });
+    }
     let team = NO_TEAM.has(normalizeName(teamRaw)) || looksLikeContact ? "" : teamRaw;
-    if (looksLikeContact) report.skipped.push({ name, reason: "équipe ignorée (e-mail ou téléphone saisi à la place)" });
-    // "THASSOS" and "Thassos" are the same team: keep one spelling, the app's
-    // if it already exists there, otherwise the first one seen.
+    // "THASSOS" and "Thassos" are the same team: keep the first spelling seen.
     if (team) {
       const k = normalizeName(team);
       team = teamSpelling.get(k) ?? team;
       teamSpelling.set(k, team);
     }
-    const existing = byKey.get(key) ?? byKey.get(normalizeName(`${last} ${first}`));
-    if (existing) {
-      matched.add(existing);
-      const current = existing[iTeam]?.trim() ?? "";
-      if (!current && team) {
-        existing[iTeam] = team;
-        report.teamFilled.push({ name: existing[iName], team });
-      } else if (team && current && normalizeName(current) !== normalizeName(team)) {
-        report.teamDiffers.push({ name: existing[iName], inApp: current, inHelloAsso: team });
-      }
-    } else {
-      report.toAdd.push({ name, team });
-    }
+    const old = oldByKey.get(key) ?? oldByKey.get(normalizeName(`${last} ${first}`));
+    entries.push({ name, team, old });
   }
 
-  report.missing = rows.filter((r) => !matched.has(r)).map((r) => ({ id: r[iId], name: r[iName] }));
+  // New ids, in the participants sheet's order.
+  const newIdByOldId = new Map<string, string>();
+  entries.forEach((e, i) => {
+    if (e.old) newIdByOldId.set(e.old[iId], String(i + 1));
+  });
 
-  let kept = rows;
-  if (opts.removeMissing) {
-    if (opts.tournamentStarted) {
-      throw new Error("Le tirage a eu lieu : on ne peut plus retirer de joueurs de la liste.");
-    }
-    kept = rows.filter((r) => matched.has(r));
-    report.removed = report.missing;
-  }
-
-  let nextId = Math.max(0, ...rows.map((r) => Number(r[iId]) || 0)) + 1;
-  const added = report.toAdd.map((a) => {
+  const finalRows = entries.map((e, i) => {
     const r = header.map(() => "");
-    r[iId] = String(nextId++);
-    r[iName] = a.name;
-    r[iTeam] = a.team;
-    if (col("present") !== -1) r[col("present")] = "FALSE";
+    r[iId] = String(i + 1);
+    r[iName] = e.name;
+    const oldTeam = e.old?.[iTeam]?.trim() ?? "";
+    r[iTeam] = e.team || oldTeam;
+    if (e.old && oldTeam && e.team && normalizeName(oldTeam) !== normalizeName(e.team)) {
+      report.teamChanged.push({ name: e.name, before: oldTeam, after: e.team });
+    }
+    if (col("seed") !== -1 && e.old) r[col("seed")] = e.old[col("seed")];
+    if (col("present") !== -1) {
+      const was = e.old?.[col("present")]?.trim() ?? "";
+      r[col("present")] = was && was.toUpperCase() !== "FALSE" ? "TRUE" : "FALSE";
+    }
+    if (col("bet") !== -1 && e.old) r[col("bet")] = newIdByOldId.get(e.old[col("bet")].trim()) ?? "";
+    if (!e.old) report.added.push(e.name);
     return r;
   });
-  const finalRows = [...kept, ...added];
-  report.totalAfter = finalRows.length;
+
+  const kept = new Set(entries.filter((e) => e.old).map((e) => e.old!));
+  report.removed = oldRows.filter((r) => !kept.has(r)).map((r) => r[iName]);
+  report.players = finalRows.map((r) => ({ id: r[iId], name: r[iName], team: r[iTeam] }));
   return { report, header, finalRows };
 }

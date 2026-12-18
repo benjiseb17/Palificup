@@ -1233,15 +1233,13 @@ function LateJoin({
 
 type SyncReport = {
   sourceCount: number;
-  toAdd: { name: string; team: string }[];
-  teamFilled: { name: string; team: string }[];
-  teamDiffers: { name: string; inApp: string; inHelloAsso: string }[];
-  missing: { id: string; name: string }[];
-  removed: { id: string; name: string }[];
+  players: { id: string; name: string; team: string }[];
+  added: string[];
+  removed: string[];
+  teamChanged: { name: string; before: string; after: string }[];
   skipped: { name: string; reason: string }[];
   duplicates: string[];
   applied: boolean;
-  totalAfter: number;
 };
 
 function ParticipantsSync({
@@ -1252,7 +1250,6 @@ function ParticipantsSync({
   onDone: () => void;
 }) {
   const [report, setReport] = useState<SyncReport | null>(null);
-  const [removeMissing, setRemoveMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1263,7 +1260,7 @@ function ParticipantsSync({
       const res = await fetch("/api/admin/participants", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apply, removeMissing: removeMissing && !tournamentStarted }),
+        body: JSON.stringify({ apply }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -1279,29 +1276,18 @@ function ParticipantsSync({
     }
   }
 
-  const willChange =
-    report && (report.toAdd.length > 0 || report.teamFilled.length > 0 || (removeMissing && report.missing.length > 0));
-
   return (
     <div className="flex flex-col gap-3">
       <p className="text-caramel text-sm">
-        Met à jour l&apos;onglet <code>Players</code> à partir du Sheet « Participants Palificup » (billets
-        « Place joueur » validés). Seuls le nom et l&apos;équipe sont copiés. Les joueurs déjà présents gardent
-        leur pari, leur pointage et l&apos;équipe choisie dans l&apos;appli.
+        Remplace toute la liste des joueurs (onglet <code>Players</code>) par les inscrits du Sheet
+        « Participants Palificup » (billets « Place joueur » validés), dans l&apos;ordre du Sheet, numérotés à
+        partir de 1. Seuls le nom et l&apos;équipe sont copiés. Les joueurs déjà pointés gardent leur case
+        « present » et leurs paris sont conservés.
       </p>
-      {!tournamentStarted && (
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={removeMissing}
-            onChange={(e) => {
-              setRemoveMissing(e.target.checked);
-              setReport(null);
-            }}
-            className="h-4 w-4 accent-accent"
-          />
-          Retirer aussi les joueurs qui ne sont pas inscrits (ex. joueurs de test)
-        </label>
+      {tournamentStarted && (
+        <p className="text-sm font-medium text-bad">
+          Le tirage a eu lieu : pour importer, réinitialise d&apos;abord le tournoi (section « Nouveau tournoi »).
+        </p>
       )}
       <div className="flex flex-wrap gap-2">
         <button
@@ -1309,17 +1295,23 @@ function ParticipantsSync({
           disabled={busy}
           className="rounded-lg border border-accent px-4 py-2 text-sm font-bold text-accent hover:bg-accent/10 disabled:opacity-50"
         >
-          {busy ? "…" : "1. Voir ce qui va changer"}
+          {busy ? "…" : "1. Voir la nouvelle liste"}
         </button>
-        {report && !report.applied && willChange && (
+        {report && !report.applied && !tournamentStarted && report.players.length > 0 && (
           <button
             onClick={() => {
-              if (confirm(`Mettre à jour l'onglet Players ? ${report.totalAfter} joueurs après import.`)) run(true);
+              if (
+                confirm(
+                  `Remplacer les joueurs de l'appli par les ${report.players.length} inscrits HelloAsso ?` +
+                    (report.removed.length ? ` ${report.removed.length} joueur(s) actuel(s) seront retirés.` : "")
+                )
+              )
+                run(true);
             }}
             disabled={busy}
             className="rounded-lg bg-accent px-4 py-2 text-sm font-bold text-white hover:bg-[#c94400] disabled:opacity-50"
           >
-            2. Appliquer l&apos;import
+            2. Remplacer la liste des joueurs
           </button>
         )}
       </div>
@@ -1328,24 +1320,20 @@ function ParticipantsSync({
         <div className="rounded-lg border border-separator bg-cream-row p-4 text-sm">
           <p className="mb-2 font-bold text-ink">
             {report.applied
-              ? `✅ Import appliqué : ${report.totalAfter} joueurs dans l'appli.`
-              : willChange
-                ? `Aperçu (rien n'est encore écrit) : ${report.totalAfter} joueurs après import.`
-                : "✅ L'appli est déjà à jour avec les inscrits."}
+              ? `✅ Liste remplacée : ${report.players.length} joueurs dans l'appli.`
+              : `Aperçu (rien n'est encore écrit) : ${report.players.length} joueurs, depuis ${report.sourceCount} billets.`}
           </p>
-          <p className="mb-2 text-caramel">{report.sourceCount} inscrits « Place joueur » validés dans HelloAsso.</p>
-          <ReportList title="À ajouter" items={report.toAdd.map((a) => `${a.name}${a.team ? ` · ${a.team}` : ""}`)} />
-          <ReportList title="Équipe complétée" items={report.teamFilled.map((t) => `${t.name} → ${t.team}`)} />
           <ReportList
-            title="Équipe différente (on garde celle de l'appli)"
-            items={report.teamDiffers.map((t) => `${t.name} : appli « ${t.inApp} », HelloAsso « ${t.inHelloAsso} »`)}
+            title="Nouvelle liste"
+            items={report.players.map((p) => `${p.id}. ${p.name}${p.team ? ` (${p.team})` : ""}`)}
           />
+          <ReportList title="Retirés de l'appli" items={report.removed} />
           <ReportList
-            title={removeMissing ? "Seront retirés (pas inscrits)" : "Dans l'appli mais pas inscrits (gardés)"}
-            items={report.missing.map((m) => m.name)}
+            title="Équipe remplacée par celle de HelloAsso"
+            items={report.teamChanged.map((t) => `${t.name} : « ${t.before} » → « ${t.after} »`)}
           />
           <ReportList title="Ignorés" items={report.skipped.map((x) => `${x.name} (${x.reason})`)} />
-          <ReportList title="En double dans HelloAsso" items={report.duplicates} />
+          <ReportList title="En double dans HelloAsso (billet au nom d'un autre)" items={report.duplicates} />
         </div>
       )}
     </div>
