@@ -23,6 +23,12 @@ type StatusResponse = {
   hasPresenceColumn: boolean;
   tournamentStarted: boolean;
   tableTargets: { poules: number };
+  repechageEnabled: boolean;
+  config: { status?: string };
+  poules: { done: boolean };
+  bracketA: { status: string };
+  bracketB: { status: string };
+  final: { exists: boolean; complete?: boolean };
 };
 
 const fetcher = (url: string) =>
@@ -91,11 +97,21 @@ export default function AdminProjectionPage() {
                 }}
               />
             ) : (
-              <Content
+              <>
+                <NextStepBar
+                  status={status}
+                  onDone={(reveal) => {
+                    if (reveal) setAutoReveal(true);
+                    mutate();
+                    mutateStatus();
+                  }}
+                />
+                <Content
                 tables={data.tables}
                 autoReveal={autoReveal}
                 onAutoRevealed={() => setAutoReveal(false)}
               />
+              </>
             )}
           </main>
         </>
@@ -324,5 +340,110 @@ function Content({
         ))}
       </div>
     </>
+  );
+}
+
+/**
+ * As soon as a round is over, offers the next step right on the projection
+ * screen (same actions as the dashboard), so the whole tournament can be run
+ * from here. New tables are revealed with the shuffle animation.
+ */
+function NextStepBar({
+  status,
+  onDone,
+}: {
+  status: StatusResponse;
+  onDone: (reveal: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const actions: { label: string; url: string; body?: unknown; confirmText: string; reveal: boolean }[] = [];
+  const { poules, bracketA, bracketB, final, repechageEnabled } = status;
+  if (poules.done && bracketA.status === "not-generated") {
+    actions.push({
+      label: repechageEnabled ? "🎲 Poules terminées : générer Tableau A + Tableau B" : "🎲 Poules terminées : générer le Tableau A",
+      url: "/api/admin/generate-from-poules",
+      confirmText: "Générer les tables du tour suivant ?",
+      reveal: true,
+    });
+  }
+  if (bracketA.status === "ready-to-advance") {
+    actions.push({
+      label: "🎲 Tableau A : générer le tour suivant",
+      url: "/api/admin/advance",
+      body: { bracket: "A" },
+      confirmText: "Générer le tour suivant du Tableau A ?",
+      reveal: true,
+    });
+  }
+  if (repechageEnabled && bracketB.status === "ready-to-advance") {
+    actions.push({
+      label: "🎲 Tableau B : générer le tour suivant",
+      url: "/api/admin/advance",
+      body: { bracket: "B" },
+      confirmText: "Générer le tour suivant du Tableau B ?",
+      reveal: true,
+    });
+  }
+  if (bracketA.status === "done" && (!repechageEnabled || bracketB.status === "done") && !final.exists) {
+    actions.push({
+      label: "🏆 Générer la Grande Finale",
+      url: "/api/admin/finalize",
+      confirmText: "Générer la Grande Finale ?",
+      reveal: true,
+    });
+  }
+  if (final.exists && final.complete && status.config.status !== "finished") {
+    actions.push({
+      label: "🏁 Clôturer le tournoi",
+      url: "/api/admin/finish",
+      confirmText: "Clôturer le tournoi ?",
+      reveal: false,
+    });
+  }
+
+  if (actions.length === 0) return null;
+
+  async function run(a: (typeof actions)[number]) {
+    if (!confirm(a.confirmText)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(a.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: a.body ? JSON.stringify(a.body) : undefined,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error ?? "Erreur.");
+        return;
+      }
+      onDone(a.reveal);
+    } catch {
+      setError("Impossible de contacter le serveur.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mb-5 flex flex-col items-center gap-2 rounded-xl border-2 border-accent/50 bg-cream-alt px-4 py-3">
+      <p className="text-sm font-semibold text-caramel">Tour terminé ✅</p>
+      <div className="flex flex-wrap justify-center gap-3">
+        {actions.map((a) => (
+          <button
+            key={a.label}
+            onClick={() => run(a)}
+            disabled={busy}
+            className="rounded-lg bg-accent px-5 py-3 text-base font-bold text-white hover:bg-[#c94400] disabled:opacity-50"
+          >
+            {busy ? "…" : a.label}
+          </button>
+        ))}
+      </div>
+      {error && <p className="text-sm font-medium text-bad">{error}</p>}
+    </div>
   );
 }
