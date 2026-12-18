@@ -396,14 +396,17 @@ export async function setCellByHeader(
     invalidate(tab);
     return;
   }
+  const cell = value === "TRUE" || value === "FALSE" ? toBool(value) : value;
   await getSheetsApi().spreadsheets.values.update({
     spreadsheetId: getSheetId(),
     range: `${tab}!${columnLetter(colIdx)}${rowNumber}`,
     valueInputOption: "RAW",
-    requestBody: { values: [[value]] },
+    requestBody: { values: [[cell]] },
   });
   invalidate(tab);
 }
+
+const toBool = (v: string) => ["true", "vrai", "x", "1", "oui"].includes(v.trim().toLowerCase());
 
 /** Empties a column (header kept) — no-op if the tab has no such column. */
 export async function clearColumn(tab: string, column: string) {
@@ -463,15 +466,19 @@ export async function rewriteTab(
   const api = getSheetsApi();
   const spreadsheetId = getSheetId();
   const lastCol = columnLetter(header.length - 1);
+  const checkboxIdx = checkboxColumn ? header.indexOf(checkboxColumn) : -1;
+  // A checkbox cell needs a real boolean: the text "FALSE" breaks its validation.
+  const values: (string | boolean)[][] = rows.map((r) =>
+    r.map((v, i) => (i === checkboxIdx ? toBool(v) : v))
+  );
   await api.spreadsheets.values.clear({ spreadsheetId, range: `${tab}!A2:Z` });
   await api.spreadsheets.values.update({
     spreadsheetId,
     range: `${tab}!A1:${lastCol}${rows.length + 1}`,
     valueInputOption: "RAW",
-    requestBody: { values: [header, ...rows] },
+    requestBody: { values: [header, ...values] },
   });
 
-  const checkboxIdx = checkboxColumn ? header.indexOf(checkboxColumn) : -1;
   if (checkboxIdx !== -1) {
     const meta = await api.spreadsheets.get({ spreadsheetId, fields: "sheets.properties" });
     const sheetId = meta.data.sheets?.find((s) => s.properties?.title === tab)?.properties?.sheetId;
