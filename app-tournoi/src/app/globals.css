@@ -51,3 +51,39 @@ body {
     transform: translateY(0) scale(1);
   }
 }
+
+/* ───── Projection : podium de fin de tournoi ───── */
+@keyframes podium-rise {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+@keyframes podium-pop {
+  0% { opacity: 0; transform: translateY(24px) scale(0.6); }
+  70% { opacity: 1; transform: translateY(-6px) scale(1.08); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes podium-slide {
+  from { opacity: 0; transform: translateX(-60px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+/* Dés qui tombent du haut de l'écran en tournant */
+@keyframes dice-fall {
+  0% { transform: translate3d(0, -15vh, 0) rotate(0deg); opacity: 0; }
+  8% { opacity: 1; }
+  100% { transform: translate3d(var(--drift), 115vh, 0) rotate(var(--spin)); opacity: 1; }
+}
+/* Gerbe de dés : partent d'un point et retombent comme un feu d'artifice */
+/* Cycle de 5,4 s : l'explosion occupe la première moitié, puis pause. */
+@keyframes dice-burst {
+  0% { transform: translate(0, 0) scale(0.3) rotate(0deg); opacity: 0; }
+  4% { opacity: 1; }
+  28% { transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--spin)); opacity: 1; }
+  50% { transform: translate(var(--dx), calc(var(--dy) + 30vh)) scale(0.9) rotate(var(--spin)); opacity: 0; }
+  100% { opacity: 0; }
+}
+@keyframes flash {
+  0% { opacity: 0; transform: scale(0.2); }
+  8% { opacity: 0.9; }
+  25% { opacity: 0; transform: scale(2.4); }
+  100% { opacity: 0; }
+}

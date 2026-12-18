@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import AdminGate from "@/components/AdminGate";
+import PodiumShow, { type PodiumEntry } from "@/components/PodiumShow";
 import SiteHeader from "@/components/SiteHeader";
 import { poulePreview } from "@/lib/bracket";
 
@@ -28,7 +29,11 @@ type StatusResponse = {
   poules: { done: boolean };
   bracketA: { status: string };
   bracketB: { status: string };
-  final: { exists: boolean; complete?: boolean };
+  final: {
+    exists: boolean;
+    complete?: boolean;
+    table?: { seats: { player_id: string; name: string; finish_rank: string }[] };
+  };
 };
 
 const fetcher = (url: string) =>
@@ -67,10 +72,22 @@ export default function AdminProjectionPage() {
   );
   const unauthorized = (error as { status?: number } | undefined)?.status === 401;
   const [autoReveal, setAutoReveal] = useState(false);
+  const finalDone = Boolean(status?.final.exists && status.final.complete);
+  // Once the Grande Finale has its result, the podium takes over the screen
+  // (it can be closed to look at the tables again).
+  const [podiumClosed, setPodiumClosed] = useState(false);
+  const { data: classement } = useSWR<{ individual: { name: string; team: string; points: number }[] }>(
+    finalDone ? "/api/classement" : null,
+    fetcher
+  );
+  const top5 = finalDone && status?.final.table && classement ? podiumTop5(status.final.table.seats, classement.individual) : null;
 
   return (
     <>
       <AdminGate authorized={!unauthorized} onSuccess={() => mutate()} />
+      {!unauthorized && top5 && !podiumClosed && (
+        <PodiumShow top={top5} onClose={() => setPodiumClosed(true)} />
+      )}
       {!unauthorized && (
         <>
           <SiteHeader
@@ -98,6 +115,16 @@ export default function AdminProjectionPage() {
               />
             ) : (
               <>
+                {top5 && podiumClosed && (
+                  <div className="mb-4 flex justify-center">
+                    <button
+                      onClick={() => setPodiumClosed(false)}
+                      className="rounded-lg bg-gold px-6 py-3 text-lg font-bold text-ink hover:opacity-90"
+                    >
+                      🏆 Afficher le podium
+                    </button>
+                  </div>
+                )}
                 <NextStepBar
                   status={status}
                   onDone={(reveal) => {
@@ -429,4 +456,24 @@ function NextStepBar({
       {error && <p className="text-sm font-medium text-bad">{error}</p>}
     </div>
   );
+}
+
+/**
+ * Top 5 of the tournament: the Grande Finale's own finishing order first
+ * (1st, 2nd, 3rd… as entered), then, if the final had fewer than 5 players,
+ * the best of the others by classement points.
+ */
+function podiumTop5(
+  finalSeats: { player_id: string; name: string; finish_rank: string }[],
+  classement: { name: string; team: string; points: number }[]
+): PodiumEntry[] {
+  const byName = new Map(classement.map((e) => [e.name, e]));
+  const finalists = [...finalSeats]
+    .sort((a, b) => Number(a.finish_rank || 99) - Number(b.finish_rank || 99))
+    .map((s) => ({ name: s.name, team: byName.get(s.name)?.team ?? "", points: byName.get(s.name)?.points ?? null }));
+  const finalistNames = new Set(finalists.map((f) => f.name));
+  const others = classement
+    .filter((e) => !finalistNames.has(e.name))
+    .map((e) => ({ name: e.name, team: e.team, points: e.points }));
+  return [...finalists, ...others].slice(0, 5);
 }
