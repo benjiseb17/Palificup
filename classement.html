@@ -502,12 +502,14 @@
 // Format de chaque joueur : {"rank":X, "name":"Prénom Nom", "points":X, "tournaments":X}
 // =====================================================================
 // =====================================================================
-// SOURCE DE DONNÉES — GOOGLE SHEETS
-// Pour modifier le classement, éditez directement le Google Sheet.
-// L'URL ci-dessous pointe vers la version CSV publiée du Sheet.
+// SOURCE DE DONNÉES — GOOGLE SHEETS (via l'appli du tournoi)
+// Pour modifier le classement, éditez le Google Sheet Classement_Perudo
+// (onglet Saisie) : le site se met à jour en une minute environ.
 // =====================================================================
-const SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQop03sGzi05eTE0ao11oRjZTaHJKftExz1-_sEi1fqF7O6JNVAhf80_D_kTBO-926PlcNQOtN0fI7o/pub?gid=1035472519&single=true&output=csv';
-const HISTORY_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQop03sGzi05eTE0ao11oRjZTaHJKftExz1-_sEi1fqF7O6JNVAhf80_D_kTBO-926PlcNQOtN0fI7o/pub?gid=1366253308&single=true&output=csv';
+// Classement et historique servis par l'appli du tournoi (Vercel), qui lit le
+// Google Sheet du classement avec son compte de service : le Sheet n'a pas
+// besoin d'être publié sur le Web.
+const CLASSEMENT_API_URL = 'https://tournoi.palificup.fr/api/site/classement';
 
 // =====================================================================
 // DONNÉES DE SECOURS (utilisées si Google Sheets est inaccessible,
@@ -516,79 +518,20 @@ const HISTORY_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQop03s
 const FALLBACK_DATA = [{"rank":1,"name":"Mathilde Beaugrand","points":240,"tournaments":3},{"rank":2,"name":"Léna Garcia","points":210,"tournaments":2},{"rank":3,"name":"Oscar Chemla","points":200,"tournaments":2},{"rank":4,"name":"Balthazar Albaric","points":190,"tournaments":3},{"rank":5,"name":"Renan Mukerjee","points":150,"tournaments":3},{"rank":5,"name":"Nicolas Poirier","points":150,"tournaments":1},{"rank":7,"name":"Adam Cohen","points":140,"tournaments":4},{"rank":8,"name":"Jean de Gourcuff","points":130,"tournaments":3},{"rank":9,"name":"Henry Lachapelle","points":120,"tournaments":2},{"rank":9,"name":"Louis Ducurtil","points":120,"tournaments":3},{"rank":9,"name":"Nicolas Soulignac","points":120,"tournaments":2},{"rank":12,"name":"Théo Benichou","points":110,"tournaments":4},{"rank":12,"name":"Céleste Challier","points":110,"tournaments":3},{"rank":12,"name":"Jeanne Chausselat","points":110,"tournaments":3},{"rank":15,"name":"Nathan Toussaint","points":100,"tournaments":2},{"rank":15,"name":"Baudouin Gabalda","points":100,"tournaments":2},{"rank":15,"name":"Marie Audeoud","points":100,"tournaments":2},{"rank":15,"name":"Rafael de Oliveira","points":100,"tournaments":2},{"rank":15,"name":"Isabelle Carles","points":100,"tournaments":2},{"rank":15,"name":"Maxime Khaski","points":100,"tournaments":4},{"rank":15,"name":"Paul Chausselat","points":100,"tournaments":2},{"rank":22,"name":"Augustin Voruz","points":90,"tournaments":1},{"rank":22,"name":"Jules Goupil","points":90,"tournaments":2},{"rank":22,"name":"Laura Assedou","points":90,"tournaments":2},{"rank":22,"name":"Nicolas Morillot","points":90,"tournaments":1},{"rank":22,"name":"Guillaume Despouys","points":90,"tournaments":2},{"rank":26,"name":"Amélie Noyelle","points":80,"tournaments":2},{"rank":26,"name":"Blandine de Marsac","points":80,"tournaments":3},{"rank":26,"name":"Louise David","points":80,"tournaments":2},{"rank":26,"name":"Paula Jimenez","points":80,"tournaments":2},{"rank":26,"name":"Grégoire Aubineau","points":80,"tournaments":2},{"rank":26,"name":"Inaki Dugas","points":80,"tournaments":2},{"rank":26,"name":"Alexandre Cohen","points":80,"tournaments":2},{"rank":26,"name":"Jules de Meaux","points":80,"tournaments":2},{"rank":26,"name":"Wilson Faure","points":80,"tournaments":2},{"rank":35,"name":"Paul Santamaria","points":70,"tournaments":1},{"rank":35,"name":"Raphaël Levy","points":70,"tournaments":1},{"rank":35,"name":"Benjamin Presberg","points":70,"tournaments":4},{"rank":35,"name":"Gaspard Baret","points":70,"tournaments":1},{"rank":35,"name":"Laure Lafabure","points":70,"tournaments":1},{"rank":35,"name":"Victor Le Boulanger","points":70,"tournaments":3},{"rank":35,"name":"Roy Cohen Solal","points":70,"tournaments":2},{"rank":42,"name":"Alix Balay","points":60,"tournaments":2},{"rank":42,"name":"Emile Simondin","points":60,"tournaments":2},{"rank":42,"name":"Baptiste Despouys","points":60,"tournaments":2},{"rank":42,"name":"Héloïse Goossens","points":60,"tournaments":2},{"rank":42,"name":"Venceslas Toubiana","points":60,"tournaments":2},{"rank":42,"name":"Violette de Poix","points":60,"tournaments":2},{"rank":42,"name":"Mathis Ouali","points":60,"tournaments":2}];
 
 
-async function fetchHistoryFromSheet() {
-  const res = await fetch(HISTORY_CSV_URL);
+async function fetchClassement() {
+  const res = await fetch(CLASSEMENT_API_URL);
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  const csv = await res.text();
-  const rows = csv.split('\n');
-  const history = {};
-  const splitRow = row => {
-    const cols = [];
-    let current = '', inQuotes = false;
-    for (const ch of row) {
-      if (ch === '"') { inQuotes = !inQuotes; }
-      else if (ch === ',' && !inQuotes) { cols.push(current.trim()); current = ''; }
-      else { current += ch; }
-    }
-    cols.push(current.trim());
-    return cols;
-  };
-  // Colonnes repérées par leur en-tête : Joueur | Résultat T1 | Points T1 | … | Résultat Tn | Points Tn
-  // (autant de tournois que de paires « Résultat Tn / Points Tn » dans le Sheet).
-  const header = splitRow(rows[0] || '').map(h => h.replace(/"/g, '').trim());
-  const pairs = [];
-  header.forEach((h, i) => {
-    const m = /^Résultat T(\d+)$/.exec(h);
-    if (m && header[i + 1] === 'Points T' + m[1]) pairs.push({ t: 'T' + m[1], r: i, p: i + 1 });
-  });
-  rows.slice(1).forEach(row => {
-    if (!row.trim()) return;
-    const cols = splitRow(row);
-    const name = cols[0]?.replace(/"/g, '').trim();
-    if (!name) return;
-    const entries = [];
-    for (const pair of pairs) {
-      const result = cols[pair.r]?.replace(/"/g, '').trim();
-      const pts    = parseInt(cols[pair.p]) || 0;
-      if (result && pts > 0) {
-        entries.push({ t: pair.t, r: result, p: pts });
-      }
-    }
-    if (entries.length > 0) history[name] = entries;
-  });
-  return history;
-}
-
-async function fetchPlayersFromSheet() {
-  const res = await fetch(SHEET_CSV_URL);
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const csv = await res.text();
-  const rows = csv.split('\n').slice(1); // ignore la ligne d'en-tête
-  const parsed = rows
-    .filter(row => row.trim())
-    .map((row, i) => {
-      // Parser CSV robuste (gère les guillemets et virgules dans les noms)
-      const cols = [];
-      let current = '', inQuotes = false;
-      for (const ch of row) {
-        if (ch === '"') { inQuotes = !inQuotes; }
-        else if (ch === ',' && !inQuotes) { cols.push(current.trim()); current = ''; }
-        else { current += ch; }
-      }
-      cols.push(current.trim());
-      // Colonnes : A=Rang, B=Joueur, C=Total Officiel (Top 3), D=Total tous, E=Tournois joués
-      return {
-        rank:        parseInt(cols[0]) || i + 1,
-        name:        cols[1]?.replace(/"/g, '').trim() || '',
-        points:      parseInt(cols[2]) || 0,
-        tournaments: parseInt(cols[4]) || 0,
-        _id:         i,
-        _origRank:   parseInt(cols[0]) || i + 1
-      };
-    })
-    .filter(p => p.name); // ignore les lignes vides
-  if (parsed.length === 0) throw new Error('Sheet vide ou mal formaté');
-  return parsed;
+  const data = await res.json();
+  const parsed = (data.players || []).map((p, i) => ({
+    rank:        p.rank || i + 1,
+    name:        p.name,
+    points:      p.points || 0,
+    tournaments: p.tournaments || 0,
+    _id:         i,
+    _origRank:   p.rank || i + 1
+  })).filter(p => p.name);
+  if (parsed.length === 0) throw new Error('Classement vide');
+  return [parsed, data.history || {}];
 }
 
 // =====================================================================
@@ -936,10 +879,7 @@ async function withRetry(fn, attempts = 3, delayMs = 1200) {
 (async () => {
   renderSkeleton();
   try {
-    const [sheetPlayers, sheetHistory] = await withRetry(() => Promise.all([
-      fetchPlayersFromSheet(),
-      fetchHistoryFromSheet()
-    ]));
+    const [sheetPlayers, sheetHistory] = await withRetry(fetchClassement);
     players = sheetPlayers;
     EXCEL_HISTORY = sheetHistory;
     console.log('✅ Classement chargé depuis Google Sheets (' + players.length + ' joueurs)');
