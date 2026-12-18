@@ -1,5 +1,7 @@
 import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
+import { isAdmin } from "@/lib/session";
+import TutoGate from "./TutoGate";
 
 export const metadata = { title: "Tuto admin — Palificup" };
 
@@ -67,7 +69,10 @@ const B = ({ children }: { children: React.ReactNode }) => (
   <span className="rounded bg-white px-1.5 py-0.5 font-semibold text-ink shadow-sm">{children}</span>
 );
 
-export default function AdminTutoPage() {
+export default async function AdminTutoPage() {
+  // Same admin password as the dashboard (session cookie).
+  if (!(await isAdmin())) return <TutoGate />;
+
   return (
     <>
       <SiteHeader
