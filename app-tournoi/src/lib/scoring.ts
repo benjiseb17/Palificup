@@ -17,8 +17,16 @@ import {
 } from "./tournament";
 import type { Player } from "./types";
 
-const A_LADDER_FROM_END = [50, 30]; // distance 0 (cutoff-round loss), 1 (round before)
-const B_LADDER_FROM_END = [50, 40, 10]; // distance 0 (Finale B loss), 1, 2
+/**
+ * Points for being knocked out of a Tableau A/B round, strictly by the
+ * round's name (the official Palificup grid): Quart A 30, Demi A 50,
+ * Quart repêchage 10, Demi repêchage 40, Finale repêchage 50. A "Finale A"
+ * only exists with a very large field: it's worth the same as the Demi A.
+ */
+const STAGE_POINTS = {
+  A: { quart: 30, demi: 50, finale: 50 },
+  B: { quart: 10, demi: 40, finale: 50 },
+};
 export const FLOOR_POINTS = 10;
 const FLOOR = FLOOR_POINTS;
 
@@ -26,9 +34,10 @@ const FLOOR = FLOOR_POINTS;
 const FINALIST_POINTS = { A: 70, B: 90 };
 const WINNER_POINTS = { A: 150, B: 170 };
 
-function nonFinalPoints(bracket: "A" | "B", distanceFromEnd: number): number {
-  const ladder = bracket === "A" ? A_LADDER_FROM_END : B_LADDER_FROM_END;
-  return ladder[distanceFromEnd] ?? FLOOR;
+/** gen 1 = Quart, 2 = Demi, 3+ = Finale (same naming as the tables). */
+function stagePoints(bracket: "A" | "B", gen: number): number {
+  const grid = STAGE_POINTS[bracket];
+  return gen <= 1 ? grid.quart : gen === 2 ? grid.demi : grid.finale;
 }
 
 /**
@@ -100,7 +109,10 @@ export function pointsForEliminationAt(
   gen: number,
   plan: BracketPlan
 ): number {
-  return nonFinalPoints(bracket, Math.max(0, plan[bracket] - gen));
+  // Strictly by the round's name; the plan is only used to know whether a
+  // bracket has a round after this one (see computeClassement).
+  void plan;
+  return stagePoints(bracket, gen);
 }
 
 export type ClassementEntry = {
