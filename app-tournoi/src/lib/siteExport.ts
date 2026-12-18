@@ -1,23 +1,26 @@
 import { getConfig } from "./config";
 import { computeClassement, planBrackets } from "./scoring";
-import { externalTabs, readExternalRaw, writeExternalRanges } from "./sheets";
+import { clearExternalRange, externalTabs, readExternalRaw, writeExternalRanges } from "./sheets";
 import { loadTournamentData } from "./tournament";
 
 /**
  * Export of the evening's results to the Google Sheet behind the
- * palificup.fr classement page. That page reads a "history" tab laid out as
- *   Joueur | Résultat T1 | Points T1 | Résultat T2 | Points T2 | … T5
- * (one row per player, every tournament ever played), and its ranking tab is
- * computed from it. This fills the column pair of one tournament: existing
- * players get their result on their own row, new players get a new row.
+ * palificup.fr classement ("Classement_Perudo"). That Sheet has its own
+ * import flow, which this follows exactly:
+ *   - tab "Import Tn": Participant | Résultat from row 4 — the Saisie tab
+ *     looks each player's result up there and its barème turns it into points;
+ *   - a new player only needs their name typed in the first empty row of
+ *     Saisie's column A (rows are pre-filled with formulas).
+ * Names already in Saisie are written with Saisie's exact spelling so the
+ * sheet's lookups match.
  */
 
-/** gid of the history tab, as in the site's published CSV link. */
-const HISTORY_GID = 1402194630;
-export const DEFAULT_SLOT = 5;
-const MAX_SLOT = 5; // the site page only reads T1…T5
+const SAISIE = "Saisie";
+const SAISIE_LAST_ROW = 399; // formulas are ready down to this row
+export const DEFAULT_SLOT = 6;
+const MAX_SLOT = 6; // columns the Saisie tab and the site page handle
 
-export type ExportLine = { name: string; result: string; points: number; row: number | null };
+export type ExportLine = { name: string; result: string; points: number };
 
 export type SiteExportReport = {
   tab: string;
@@ -27,16 +30,18 @@ export type SiteExportReport = {
   stillPlaying: number;
   updated: ExportLine[];
   added: ExportLine[];
-  /** Cells that already held something else for this tournament (overwritten on apply). */
+  /** Results already in the import tab that will change. */
   overwritten: { name: string; before: string; after: string }[];
   /** New names close to an existing one: probably the same person spelled differently. */
   lookAlikes: { name: string; existing: string }[];
   /** Names still numbered "(2)" from the ticket import: not exported. */
   unnamed: string[];
+  /** Results whose points in the Sheet's barème differ from the app's. */
+  baremeMismatch: string[];
   applied: boolean;
 };
 
-/** Site wording for each way of leaving the tournament (same as past seasons). */
+/** Wording of the Sheet's barème (Saisie, columns Barème/Points). */
 export function siteResultLabel(stage: string): string {
   switch (stage) {
     case "Vainqueur":
@@ -46,15 +51,21 @@ export function siteResultLabel(stage: string): string {
     case "Finaliste":
       return "Finaliste";
     case "Finaliste (repêchage)":
-      return "Finaliste repêchage";
-    case "Poules":
-      return "Poules";
+      return "Vainqueur repêchage - Finaliste";
+    case "Quart A":
+      return "Quart";
+    case "Demi A":
+    case "Finale A": // only with a huge field; worth the same as a Demi A
+      return "Demi";
+    case "Quart B":
+    case "Poules": // only without repêchage: 10 pts, same as a Quart repêchage
+      return "Quart repêchage";
+    case "Demi B":
+      return "Demi repêchage";
+    case "Finale B":
+      return "Finaliste repêchage (2e/3e)";
   }
-  const m = /^(Quart|Demi|Finale) ([AB])$/.exec(stage);
-  if (!m) return stage;
-  const [, round, bracket] = m;
-  if (bracket === "A") return round === "Finale" ? "Finale A" : round;
-  return round === "Quart" ? "Quart repechage" : `${round} repêchage`;
+  return stage;
 }
 
 export function siteSheetId(raw: string | undefined): string {
@@ -89,41 +100,31 @@ function looksAlike(a: string, b: string) {
   return ra.join(" ") === rb.join(" ") && ra.length > 0 && fa[0] === fb[0];
 }
 
-function colLetter(index: number) {
-  let n = index + 1;
-  let s = "";
-  while (n > 0) {
-    const r = (n - 1) % 26;
-    s = String.fromCharCode(65 + r) + s;
-    n = Math.floor((n - 1) / 26);
-  }
-  return s;
-}
-
-/** Pure part: what gets written where. `history` is the tab's raw rows, header first. */
+/** Pure part: rows for the import tab, and the new names for Saisie. */
 export function planSiteExport(
   results: { name: string; stage: string; points: number }[],
-  history: string[][],
-  slot: number
+  saisieNames: string[], // Saisie column A from row 2 ("" for empty rows)
+  currentImport: string[][], // import tab rows from row 4: [name, result]
+  bareme: Map<string, number>
 ) {
-  const resultCol = 1 + (slot - 1) * 2;
-  const pointsCol = resultCol + 1;
-  const rowsByKey = new Map<string, number>();
-  const existingNames: string[] = [];
-  history.slice(1).forEach((r, i) => {
-    const name = (r[0] ?? "").trim();
-    if (!name) return;
-    existingNames.push(name);
-    if (!rowsByKey.has(key(name))) rowsByKey.set(key(name), i + 2); // sheet rows are 1-based, + header
+  const byKey = new Map<string, string>();
+  saisieNames.forEach((n) => {
+    if (n.trim() && !byKey.has(key(n))) byKey.set(key(n), n);
   });
-  let nextRow = history.length + 1;
+  const existingNames = [...byKey.values()];
+  const freeRows = saisieNames
+    .map((n, i) => (n.trim() ? -1 : i + 2))
+    .filter((r) => r > 0 && r <= SAISIE_LAST_ROW);
+  const before = new Map(currentImport.filter((r) => r[0]).map((r) => [key(r[0]), r[1] ?? ""]));
 
   const updated: ExportLine[] = [];
   const added: ExportLine[] = [];
   const overwritten: SiteExportReport["overwritten"] = [];
   const lookAlikes: SiteExportReport["lookAlikes"] = [];
   const unnamed: string[] = [];
-  const data: { range: string; values: (string | number)[][] }[] = [];
+  const baremeMismatch = new Set<string>();
+  const importRows: string[][] = [];
+  const newNames: { row: number; name: string }[] = [];
 
   for (const r of results) {
     if (/\(\d+\)\s*$/.test(r.name)) {
@@ -131,41 +132,40 @@ export function planSiteExport(
       continue;
     }
     const result = siteResultLabel(r.stage);
-    const row = rowsByKey.get(key(r.name));
-    if (row) {
-      const before = history[row - 1] ?? [];
-      const was = [before[resultCol] ?? "", before[pointsCol] ?? ""].filter(Boolean).join(" · ");
-      if (was && was !== `${result} · ${r.points}`) {
-        overwritten.push({ name: r.name, before: was, after: `${result} · ${r.points}` });
-      }
-      updated.push({ name: r.name, result, points: r.points, row });
-      data.push({ range: `${colLetter(resultCol)}${row}:${colLetter(pointsCol)}${row}`, values: [[result, r.points]] });
+    const inBareme = bareme.get(result);
+    if (inBareme !== r.points) {
+      baremeMismatch.add(`${result} : ${inBareme ?? "absent du barème"} dans le Sheet, ${r.points} dans l'appli`);
+    }
+    const k = key(r.name);
+    let name = byKey.get(k);
+    if (name) {
+      updated.push({ name, result, points: r.points });
     } else {
-      const k = key(r.name);
       const near = existingNames.find((n) => looksAlike(k, key(n)));
       if (near) lookAlikes.push({ name: r.name, existing: near });
-      const values: (string | number)[] = Array(pointsCol + 1).fill("");
-      values[0] = r.name;
-      values[resultCol] = result;
-      values[pointsCol] = r.points;
-      added.push({ name: r.name, result, points: r.points, row: nextRow });
-      data.push({ range: `A${nextRow}:${colLetter(pointsCol)}${nextRow}`, values: [values] });
-      rowsByKey.set(k, nextRow);
-      nextRow++;
+      const row = freeRows.shift();
+      if (!row) throw new Error("Plus de ligne libre dans l'onglet Saisie pour les nouveaux joueurs.");
+      name = r.name;
+      byKey.set(k, name);
+      newNames.push({ row, name });
+      added.push({ name, result, points: r.points });
     }
-  }
-
-  // Name the columns if the header doesn't yet.
-  const header = history[0] ?? [];
-  if (!(header[resultCol] ?? "").trim() || !(header[pointsCol] ?? "").trim()) {
-    data.push({
-      range: `${colLetter(resultCol)}1:${colLetter(pointsCol)}1`,
-      values: [[`Résultat T${slot}`, `Points T${slot}`]],
-    });
+    const was = before.get(k);
+    if (was && was !== result) overwritten.push({ name, before: was, after: result });
+    importRows.push([name, result]);
   }
 
   const byName = (a: ExportLine, b: ExportLine) => a.name.localeCompare(b.name, "fr");
-  return { updated: updated.sort(byName), added: added.sort(byName), overwritten, lookAlikes, unnamed, data };
+  return {
+    updated: updated.sort(byName),
+    added: added.sort(byName),
+    overwritten,
+    lookAlikes,
+    unnamed,
+    baremeMismatch: [...baremeMismatch],
+    importRows,
+    newNames,
+  };
 }
 
 export async function exportToSite(opts: { apply: boolean }): Promise<SiteExportReport> {
@@ -175,14 +175,12 @@ export async function exportToSite(opts: { apply: boolean }): Promise<SiteExport
     throw new Error("Colle d'abord le lien du Google Sheet du classement du site.");
   }
   const slot = Number(config.site_tournament_slot) || DEFAULT_SLOT;
-  if (slot < 1 || slot > MAX_SLOT) {
-    throw new Error(`Le site ne lit que les tournois T1 à T${MAX_SLOT}.`);
-  }
+  if (slot < 1 || slot > MAX_SLOT) throw new Error(`Le classement ne gère que les tournois T1 à T${MAX_SLOT}.`);
 
-  const tabs = await externalTabs(spreadsheetId);
-  const tab =
-    tabs.find((t) => t.gid === HISTORY_GID) ?? tabs.find((t) => /histor/i.test(t.title));
-  if (!tab) throw new Error("Onglet historique introuvable dans ce Sheet.");
+  const tabs = (await externalTabs(spreadsheetId)).map((t) => t.title);
+  const importTab = `Import T${slot}`;
+  if (!tabs.includes(SAISIE)) throw new Error("Onglet « Saisie » introuvable dans ce Sheet.");
+  if (!tabs.includes(importTab)) throw new Error(`Onglet « ${importTab} » introuvable dans ce Sheet.`);
 
   const d = await loadTournamentData();
   const plan = planBrackets(d.rounds, d.seats, {
@@ -205,15 +203,28 @@ export async function exportToSite(opts: { apply: boolean }): Promise<SiteExport
   const stillPlaying = individual.length - settled.length;
   const ready = individual.length > 0 && stillPlaying === 0;
 
-  const history = await readExternalRaw(spreadsheetId, tab.title);
+  const saisie = await readExternalRaw(spreadsheetId, SAISIE);
+  const header = saisie[0] ?? [];
+  const iBareme = header.findIndex((h) => h.trim() === "Barème");
+  const bareme = new Map<string, number>();
+  if (iBareme !== -1) {
+    saisie.slice(1).forEach((r) => {
+      const label = (r[iBareme] ?? "").trim();
+      if (label) bareme.set(label, Number(r[iBareme + 1]));
+    });
+  }
+  const saisieNames = Array.from({ length: SAISIE_LAST_ROW - 1 }, (_, i) => saisie[i + 1]?.[0] ?? "");
+  const currentImport = (await readExternalRaw(spreadsheetId, importTab)).slice(3);
+
   const planned = planSiteExport(
     settled.map((e) => ({ name: e.player.name.trim(), stage: e.stage, points: e.points })),
-    history,
-    slot
+    saisieNames,
+    currentImport,
+    bareme
   );
 
   const report: SiteExportReport = {
-    tab: tab.title,
+    tab: importTab,
     slot,
     ready,
     stillPlaying,
@@ -222,6 +233,7 @@ export async function exportToSite(opts: { apply: boolean }): Promise<SiteExport
     overwritten: planned.overwritten,
     lookAlikes: planned.lookAlikes,
     unnamed: planned.unnamed,
+    baremeMismatch: planned.baremeMismatch,
     applied: false,
   };
 
@@ -229,10 +241,11 @@ export async function exportToSite(opts: { apply: boolean }): Promise<SiteExport
     if (!ready) {
       throw new Error("Le tournoi n'est pas terminé : saisis le résultat de la Grande Finale avant d'exporter.");
     }
-    await writeExternalRanges(
-      spreadsheetId,
-      planned.data.map((x) => ({ ...x, range: `'${tab.title}'!${x.range}` }))
-    );
+    await clearExternalRange(spreadsheetId, `'${importTab}'!A4:B1000`);
+    await writeExternalRanges(spreadsheetId, [
+      { range: `'${importTab}'!A4:B${3 + planned.importRows.length}`, values: planned.importRows },
+      ...planned.newNames.map((n) => ({ range: `'${SAISIE}'!A${n.row}`, values: [[n.name]] })),
+    ]);
     report.applied = true;
   }
   return report;

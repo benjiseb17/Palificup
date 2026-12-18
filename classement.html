@@ -522,9 +522,7 @@ async function fetchHistoryFromSheet() {
   const csv = await res.text();
   const rows = csv.split('\n');
   const history = {};
-  // Colonnes : Joueur | Résultat T1 | Points T1 | Résultat T2 | Points T2 | ... T5
-  rows.slice(1).forEach(row => {
-    if (!row.trim()) return;
+  const splitRow = row => {
     const cols = [];
     let current = '', inQuotes = false;
     for (const ch of row) {
@@ -533,15 +531,27 @@ async function fetchHistoryFromSheet() {
       else { current += ch; }
     }
     cols.push(current.trim());
+    return cols;
+  };
+  // Colonnes repérées par leur en-tête : Joueur | Résultat T1 | Points T1 | … | Résultat Tn | Points Tn
+  // (autant de tournois que de paires « Résultat Tn / Points Tn » dans le Sheet).
+  const header = splitRow(rows[0] || '').map(h => h.replace(/"/g, '').trim());
+  const pairs = [];
+  header.forEach((h, i) => {
+    const m = /^Résultat T(\d+)$/.exec(h);
+    if (m && header[i + 1] === 'Points T' + m[1]) pairs.push({ t: 'T' + m[1], r: i, p: i + 1 });
+  });
+  rows.slice(1).forEach(row => {
+    if (!row.trim()) return;
+    const cols = splitRow(row);
     const name = cols[0]?.replace(/"/g, '').trim();
     if (!name) return;
     const entries = [];
-    // 5 tournois : paires (Résultat, Points) aux colonnes 1-2, 3-4, 5-6, 7-8, 9-10
-    for (let t = 1; t <= 5; t++) {
-      const result = cols[(t-1)*2 + 1]?.replace(/"/g, '').trim();
-      const pts    = parseInt(cols[(t-1)*2 + 2]) || 0;
+    for (const pair of pairs) {
+      const result = cols[pair.r]?.replace(/"/g, '').trim();
+      const pts    = parseInt(cols[pair.p]) || 0;
       if (result && pts > 0) {
-        entries.push({ t: 'T' + t, r: result, p: pts });
+        entries.push({ t: pair.t, r: result, p: pts });
       }
     }
     if (entries.length > 0) history[name] = entries;

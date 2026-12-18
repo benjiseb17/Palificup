@@ -1339,7 +1339,7 @@ function ReportList({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-type ExportLine = { name: string; result: string; points: number; row: number | null };
+type ExportLine = { name: string; result: string; points: number };
 type SiteExportReport = {
   tab: string;
   slot: number;
@@ -1350,6 +1350,7 @@ type SiteExportReport = {
   overwritten: { name: string; before: string; after: string }[];
   lookAlikes: { name: string; existing: string }[];
   unnamed: string[];
+  baremeMismatch: string[];
   applied: boolean;
 };
 
@@ -1362,7 +1363,7 @@ function SiteExport() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sheetValue = sheet ?? settings?.sheetId ?? "";
-  const slotValue = slot ?? String(settings?.slot ?? 5);
+  const slotValue = slot ?? String(settings?.slot ?? 6);
 
   async function run(apply: boolean) {
     setBusy(true);
@@ -1391,10 +1392,10 @@ function SiteExport() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-caramel text-sm">
-        Une fois la Grande Finale saisie, écrit le résultat et les points de chaque joueur dans le Google Sheet du
-        classement du site (onglet historique, colonnes du tournoi choisi). Les joueurs déjà connus sont mis à jour
-        sur leur ligne, les nouveaux sont ajoutés en bas. Le Sheet doit être partagé en « Éditeur » avec le compte de
-        service de l&apos;appli.
+        Une fois la Grande Finale saisie, remplit l&apos;onglet « Import T6 » du Sheet du classement (nom + résultat
+        de chaque joueur) et ajoute les nouveaux joueurs en bas de l&apos;onglet « Saisie » : les formules du Sheet
+        calculent les points et le classement du site se met à jour. On peut relancer l&apos;envoi après une
+        correction, il remplace l&apos;import précédent.
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-[16rem] flex-1 flex-col text-sm text-caramel">
@@ -1413,7 +1414,7 @@ function SiteExport() {
             onChange={(e) => setSlot(e.target.value)}
             className="mt-1 rounded-lg border border-separator bg-white px-3 py-2 text-ink"
           >
-            {[1, 2, 3, 4, 5].map((n) => (
+            {[1, 2, 3, 4, 5, 6].map((n) => (
               <option key={n} value={n}>
                 T{n}
               </option>
@@ -1434,8 +1435,7 @@ function SiteExport() {
             onClick={() => {
               if (
                 confirm(
-                  `Écrire les résultats de ${report.updated.length + report.added.length} joueurs dans la colonne T${report.slot} du Sheet du site ?` +
-                    (report.overwritten.length ? ` ${report.overwritten.length} résultat(s) déjà présents seront remplacés.` : "")
+                  `Envoyer les résultats de ${report.updated.length + report.added.length} joueurs dans « ${report.tab} » (${report.added.length} nouveaux ajoutés dans Saisie) ?`
                 )
               )
                 run(true);
@@ -1452,8 +1452,8 @@ function SiteExport() {
         <div className="rounded-lg border border-separator bg-cream-row p-4 text-sm">
           <p className="mb-2 font-bold text-ink">
             {report.applied
-              ? `✅ Envoyé : ${report.updated.length} joueurs mis à jour, ${report.added.length} ajoutés (onglet « ${report.tab} », T${report.slot}).`
-              : `Aperçu (rien n'est encore écrit) — onglet « ${report.tab} », colonnes T${report.slot}.`}
+              ? `✅ Envoyé : ${report.updated.length} joueurs déjà au classement, ${report.added.length} nouveaux (onglet « ${report.tab} »).`
+              : `Aperçu (rien n'est encore écrit) — onglet « ${report.tab} ».`}
           </p>
           {!report.ready && (
             <p className="mb-2 font-medium text-bad">
@@ -1465,16 +1465,17 @@ function SiteExport() {
             title="⚠️ Noms proches d'un joueur déjà au classement (même personne ? corrige le nom dans l'onglet Players)"
             items={report.lookAlikes.map((x) => `${x.name} ↔ ${x.existing}`)}
           />
+          <ReportList title="⚠️ Barème du Sheet différent de l'appli" items={report.baremeMismatch} />
           <ReportList
             title="⚠️ Billets encore numérotés, non envoyés (renomme-les dans l'onglet Players)"
             items={report.unnamed}
           />
           <ReportList
-            title="Déjà une valeur pour ce tournoi (sera remplacée)"
+            title="Résultat déjà envoyé qui va changer"
             items={report.overwritten.map((x) => `${x.name} : « ${x.before} » → « ${x.after} »`)}
           />
           <ReportList title="Joueurs déjà au classement (mis à jour)" items={report.updated.map(fmt)} />
-          <ReportList title="Nouveaux joueurs (ajoutés en bas)" items={report.added.map(fmt)} />
+          <ReportList title="Nouveaux joueurs (ajoutés en bas de Saisie)" items={report.added.map(fmt)} />
         </div>
       )}
     </div>

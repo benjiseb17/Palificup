@@ -539,3 +539,8 @@ export async function writeExternalRanges(
     requestBody: { valueInputOption: "USER_ENTERED", data },
   });
 }
+
+/** Empties a range of another spreadsheet (values only, formatting kept). */
+export async function clearExternalRange(spreadsheetId: string, range: string) {
+  await getSheetsApi().spreadsheets.values.clear({ spreadsheetId, range });
+}
