@@ -82,7 +82,8 @@ function tableLabel(t: { stage: string; table_number: string }) {
 function Content({ tables, refresh }: { tables: TableInfo[]; refresh: () => void }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // One table open at a time: clicking another table switches to it.
+  const [selected, setSelected] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -111,12 +112,16 @@ function Content({ tables, refresh }: { tables: TableInfo[]; refresh: () => void
   }
 
   function toggle(round_id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(round_id)) next.delete(round_id);
-      else next.add(round_id);
-      return next;
-    });
+    setSelected((prev) => (prev === round_id ? null : round_id));
+  }
+
+  /** After a result is saved, jump straight to the next table still waiting in the same stage. */
+  function savedThenNext(saved: TableInfo) {
+    const sameStage = tables.filter((t) => t.stage === saved.stage);
+    const idx = sameStage.findIndex((t) => t.round_id === saved.round_id);
+    const next = [...sameStage.slice(idx + 1), ...sameStage.slice(0, idx)].find((t) => !t.complete);
+    setSelected(next ? next.round_id : null);
+    refresh();
   }
 
   return (
@@ -170,17 +175,17 @@ function Content({ tables, refresh }: { tables: TableInfo[]; refresh: () => void
                     onClick={() => toggle(t.round_id)}
                     className={`text-xs font-semibold rounded px-2 py-1 ${
                       t.complete ? "bg-good/15 text-good" : "bg-cream-card text-orange-label"
-                    } ${expanded.has(t.round_id) ? "ring-2 ring-accent" : ""}`}
+                    } ${selected === t.round_id ? "ring-2 ring-accent" : ""} outline-none`}
                   >
                     {tableLabel(t)}
                   </button>
                 ))}
               </div>
               {g.tables
-                .filter((t) => expanded.has(t.round_id))
+                .filter((t) => selected === t.round_id)
                 .map((t) => (
                   <div key={t.round_id} className="mt-2">
-                    <TableCard table={t} onSaved={refresh} />
+                    <TableCard table={t} onSaved={() => savedThenNext(t)} />
                   </div>
                 ))}
             </div>
@@ -216,8 +221,11 @@ function FilterPill({
 }
 
 function TableCard({ table, onSaved }: { table: TableInfo; onSaved: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [ranks, setRanks] = useState<Record<string, string>>({});
+  // A table still waiting for its result opens straight on the entry form.
+  const [editing, setEditing] = useState(!table.complete);
+  const [ranks, setRanks] = useState<Record<string, string>>(() =>
+    Object.fromEntries(table.seats.map((s) => [s.player_id, s.finish_rank]))
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

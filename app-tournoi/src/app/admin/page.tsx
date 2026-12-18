@@ -793,13 +793,9 @@ function TableList({ tables }: { tables: TableSummary[] }) {
     else groups.push({ stage: t.stage, tables: [t] });
   }
 
+  // One table open at a time: clicking another table switches to it.
   function toggle(round_id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(round_id)) next.delete(round_id);
-      else next.add(round_id);
-      return next;
-    });
+    setExpanded((prev) => (prev.has(round_id) ? new Set() : new Set([round_id])));
   }
 
   return (
