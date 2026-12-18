@@ -358,90 +358,73 @@ function NextStepBar({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const actions: { label: string; url: string; body?: unknown; confirmText: string; reveal: boolean }[] = [];
   const { poules, bracketA, bracketB, final, repechageEnabled } = status;
+  // Everything that is ready, generated in one click (Tableau A and B together).
+  const steps: { url: string; body?: unknown }[] = [];
   if (poules.done && bracketA.status === "not-generated") {
-    actions.push({
-      label: repechageEnabled ? "🎲 Poules terminées : générer Tableau A + Tableau B" : "🎲 Poules terminées : générer le Tableau A",
-      url: "/api/admin/generate-from-poules",
-      confirmText: "Générer les tables du tour suivant ?",
-      reveal: true,
-    });
+    steps.push({ url: "/api/admin/generate-from-poules" });
   }
-  if (bracketA.status === "ready-to-advance") {
-    actions.push({
-      label: "🎲 Tableau A : générer le tour suivant",
-      url: "/api/admin/advance",
-      body: { bracket: "A" },
-      confirmText: "Générer le tour suivant du Tableau A ?",
-      reveal: true,
-    });
-  }
+  if (bracketA.status === "ready-to-advance") steps.push({ url: "/api/admin/advance", body: { bracket: "A" } });
   if (repechageEnabled && bracketB.status === "ready-to-advance") {
-    actions.push({
-      label: "🎲 Tableau B : générer le tour suivant",
-      url: "/api/admin/advance",
-      body: { bracket: "B" },
-      confirmText: "Générer le tour suivant du Tableau B ?",
-      reveal: true,
-    });
+    steps.push({ url: "/api/admin/advance", body: { bracket: "B" } });
   }
   if (bracketA.status === "done" && (!repechageEnabled || bracketB.status === "done") && !final.exists) {
-    actions.push({
-      label: "🏆 Générer la Grande Finale",
-      url: "/api/admin/finalize",
-      confirmText: "Générer la Grande Finale ?",
-      reveal: true,
-    });
+    steps.push({ url: "/api/admin/finalize" });
   }
-  if (final.exists && final.complete && status.config.status !== "finished") {
-    actions.push({
-      label: "🏁 Clôturer le tournoi",
-      url: "/api/admin/finish",
-      confirmText: "Clôturer le tournoi ?",
-      reveal: false,
+  const canFinish = final.exists && final.complete && status.config.status !== "finished";
+  const isFinal = steps.length === 1 && steps[0].url === "/api/admin/finalize";
+
+  if (steps.length === 0 && !canFinish) return null;
+
+  async function post(url: string, body?: unknown) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
     });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error ?? "Erreur.");
   }
 
-  if (actions.length === 0) return null;
-
-  async function run(a: (typeof actions)[number]) {
-    if (!confirm(a.confirmText)) return;
+  async function run(list: { url: string; body?: unknown }[], confirmText: string, reveal: boolean) {
+    if (!confirm(confirmText)) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(a.url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: a.body ? JSON.stringify(a.body) : undefined,
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(json.error ?? "Erreur.");
-        return;
-      }
-      onDone(a.reveal);
-    } catch {
-      setError("Impossible de contacter le serveur.");
+      for (const step of list) await post(step.url, step.body);
+      onDone(reveal);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Impossible de contacter le serveur.");
+      onDone(false);
     } finally {
       setBusy(false);
     }
   }
 
+  const label = isFinal ? "🏆 Générer la Grande Finale" : "🎲 Générer le tour suivant";
+
   return (
     <div className="mb-5 flex flex-col items-center gap-2 rounded-xl border-2 border-accent/50 bg-cream-alt px-4 py-3">
-      <p className="text-sm font-semibold text-caramel">Tour terminé ✅</p>
+      <p className="text-sm font-semibold text-caramel">{canFinish ? "Grande Finale jouée ✅" : "Tour terminé ✅"}</p>
       <div className="flex flex-wrap justify-center gap-3">
-        {actions.map((a) => (
+        {steps.length > 0 && (
           <button
-            key={a.label}
-            onClick={() => run(a)}
+            onClick={() => run(steps, isFinal ? "Générer la Grande Finale ?" : "Générer le tour suivant ?", true)}
             disabled={busy}
-            className="rounded-lg bg-accent px-5 py-3 text-base font-bold text-white hover:bg-[#c94400] disabled:opacity-50"
+            className="rounded-lg bg-accent px-6 py-3 text-lg font-bold text-white hover:bg-[#c94400] disabled:opacity-50"
           >
-            {busy ? "…" : a.label}
+            {busy ? "…" : label}
           </button>
-        ))}
+        )}
+        {canFinish && (
+          <button
+            onClick={() => run([{ url: "/api/admin/finish" }], "Clôturer le tournoi ?", false)}
+            disabled={busy}
+            className="rounded-lg bg-good px-6 py-3 text-lg font-bold text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {busy ? "…" : "🏁 Clôturer le tournoi"}
+          </button>
+        )}
       </div>
       {error && <p className="text-sm font-medium text-bad">{error}</p>}
     </div>
